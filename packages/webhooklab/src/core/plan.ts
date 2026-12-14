@@ -1,0 +1,57 @@
+import { createHash } from "node:crypto";
+import { ScenarioSchema } from "./validation.js";
+import { WebhookLabError, type DeliveryPlan, type PlannedDelivery, type ScenarioDefinition } from "./types.js";
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b, "en"));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
+/** Validate a scenario and compile it into a stable, deeply frozen delivery plan. */
+export function compileScenario(input: ScenarioDefinition, options: { readonly maxDeliveries?: number; readonly seed?: string | number } = {}): DeliveryPlan {
+  const parsed = ScenarioSchema.safeParse(input);
+  if (!parsed.success) throw new WebhookLabError("INVALID_SCENARIO", "Scenario definition is invalid");
+  const scenario = parsed.data;
+  const seedInput = options.seed ?? scenario.seed ?? stableJson(scenario);
+  const seed = typeof seedInput === "string" ? seedInput : String(seedInput);
+  const deliveries: PlannedDelivery[] = [];
+  let groupIndex = 0;
+  for (const item of scenario.deliveries) {
+    if (item.kind === "sequence") {
+      if (item.order.length !== item.events.length || new Set(item.order).size !== item.events.length || item.order.some((index) => index >= item.events.length)) {
+        throw new WebhookLabError("INVALID_SCENARIO", "Sequence order must be a permutation of event indexes");
+      }
+      for (const index of item.order) {
+        const event = item.events[index];
+        if (event === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Sequence references an unknown event");
+        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: deliveries.length, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
+      }
+    } else {
+      const count = item.kind === "duplicate" ? item.count : 1;
+      for (let duplicateIndex = 0; duplicateIndex < count; duplicateIndex += 1) {
+        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event: item.event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: item.kind === "duplicate" ? groupIndex * 1_000 : deliveries.length, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
+      }
+    }
+    groupIndex += 1;
+  }
+  const limit = options.maxDeliveries ?? 10_000;
+  if (deliveries.length > limit) throw new WebhookLabError("DELIVERY_LIMIT_EXCEEDED", "Scenario exceeds the configured delivery limit");
+  const plan = { scenario: scenario.name, seed, deliveries };
+  // Include a digest of stable canonical input in the seed when implicit; the plan itself remains deterministic.
+  if (options.seed === undefined && scenario.seed === undefined && seed !== createHash("sha256").update(stableJson(scenario)).digest("hex")) {
+    return deepFreeze({ ...plan, seed: createHash("sha256").update(stableJson(scenario)).digest("hex") });
+  }
+  return deepFreeze(plan);
+}

@@ -181,7 +181,7 @@ A redaction conformance suite injects canary secrets in raw, hex, base64, and UR
 
 ## 9. Configuration and compatibility
 
-- Node.js support: active LTS lines, concretely declared before implementation after toolchain verification.
+- Node.js support: Node.js 22 and 24 (maintained LTS lines as of 2026-12-14); declare `engines.node` as `>=22` and test both majors in CI. Recheck the Node.js release schedule before each release.
 - ESM-only package with strict TypeScript and declaration files.
 - Native `fetch`, `AbortSignal.timeout` or an owned `AbortController`, and `node:crypto`; no HTTP/signature dependencies.
 - Zod validates config, scenario inputs, provider fixtures, and persisted report schemas.

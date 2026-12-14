@@ -2,7 +2,9 @@
 
 WebhookLab is a local-first reliability testing toolkit for Node.js webhook consumers. It runs deterministic delivery scenarios against a local application and verifies business state as well as HTTP behavior.
 
-The project is architecture-first. No runtime implementation is included yet; the contracts and delivery plan are defined in:
+The project is in Phase 1, implementing deterministic local execution, a custom provider, response and state assertions, and a CLI.
+
+Contracts and delivery plan:
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md)
 - [SDK.md](./SDK.md)
