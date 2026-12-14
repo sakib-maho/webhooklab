@@ -95,14 +95,17 @@ describe("runScenario loopback integration", () => {
 
   it("rejects redirects and redacts signature canaries", async () => {
     const secret = "raw-canary-secret";
-    const redirectTarget = await target((_body, _headers, response) => { response.writeHead(302, { location: "http://127.0.0.1:1/" }).end(); });
+    let sentBody = Buffer.alloc(0);
+    const redirectTarget = await target((body, _headers, response) => { sentBody = body; response.writeHead(302, { location: "http://127.0.0.1:1/" }).end(); });
     const scenario: ScenarioDefinition = { name: "redirect", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt", type: "test", data: null } }] };
     const result = await runScenario(scenario, { target: { baseUrl: redirectTarget }, providers: { custom: customProvider({ id: "custom", hmac: { secret, header: "authorization", prefix: "Bearer " } }) } });
-    expect(result.attempts[0]?.outcome).toBe("network_error");
+    expect(result.attempts[0]?.outcome).toBe("response");
+    expect(result.attempts[0]?.status).toBe(302);
     const report = JSON.stringify(result);
     expect(report).not.toContain(secret);
     expect(report).not.toContain(Buffer.from(secret).toString("hex"));
-    const signature = createHmac("sha256", secret).update("x").digest("hex");
+    const signature = createHmac("sha256", secret).update(sentBody).digest("hex");
+    expect(sentBody.length).toBeGreaterThan(0);
     expect(report).not.toContain(signature);
   });
 

@@ -47,7 +47,7 @@ Acceptance criteria:
 - [x] Public type examples compile, internal modules cannot be imported through package exports, and public SDK functions carry TSDoc.
 - [x] Secret canaries are checked in reports, assertion diagnostics, and signature headers.
 
-Local verification on Node.js 24: `pnpm lint`, `pnpm typecheck`, `pnpm test` (20 tests), `pnpm build`, `pnpm install --frozen-lockfile --offline --force`, package pack/install smoke, and public export checks passed. Node.js 22 and the six-platform matrix are configured in GitHub Actions; those results will be reported from CI after push. Full CLI functionality and machine reporters remain scheduled for Phase 3.
+Local verification on Node.js 24: `pnpm lint`, `pnpm typecheck`, `pnpm test` (32 tests), `pnpm build`, `pnpm install --frozen-lockfile --offline --force`, package pack/install smoke, and public export checks passed. Node.js 22 and the six-platform matrix are configured in GitHub Actions; those results will be reported from CI after push. Full CLI functionality and machine reporters remain scheduled for Phase 3.
 
 ## Phase 2 — Stripe and GitHub fidelity
 

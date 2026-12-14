@@ -67,58 +67,78 @@ async function mapLimit<T, U>(items: readonly T[], limit: number, signal: AbortS
 async function executePlan(plan: DeliveryPlan, config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal): Promise<InternalAttempt[]> {
   const limit = config.maxDeliveries ?? 10_000;
   if (plan.deliveries.length > limit) throw new WebhookLabError("DELIVERY_LIMIT_EXCEEDED", "Scenario exceeds the configured delivery limit");
-  const concurrency = Math.min(config.maxConcurrency ?? 16, 1_000);
-  return mapLimit(plan.deliveries, concurrency, signal, async (delivery) => {
-    if (delivery.scheduledOffsetMs > 0) await delay(delivery.scheduledOffsetMs, signal);
-    if (signal.aborted) return [] as InternalAttempt[];
-    const provider = config.providers[delivery.provider];
-    if (provider === undefined) throw new WebhookLabError("UNKNOWN_PROVIDER", "Scenario references an unknown provider");
-    const encoded = provider.encode(delivery.event);
-    const signed = provider.sign(encoded, new Date(0), delivery.signature);
-    const destination = new URL(delivery.path, rootUrl);
-    if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
-    const attempts: InternalAttempt[] = [];
-    const policy = delivery.retry;
-    const maxAttempts = policy?.maxAttempts ?? 1;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      const started = performance.now();
-      const controller = new AbortController();
-      const abort = (): void => controller.abort();
-      signal.addEventListener("abort", abort, { once: true });
-      const timeout = setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), delivery.timeoutMs);
-      let outcome: SanitizedAttempt["outcome"] = "network_error";
-      let status: number | undefined;
-      let responseHeaders: Record<string, string> = {};
-      try {
-        const response = await fetch(destination, {
-          method: "POST",
-          headers: signed.headers,
-          body: signed.body.slice().buffer as ArrayBuffer,
-          redirect: "error",
-          signal: controller.signal,
-        });
-        outcome = "response";
-        status = response.status;
-        responseHeaders = Object.fromEntries(response.headers.entries());
-        await response.arrayBuffer();
-      } catch {
-        if (signal.aborted) outcome = "aborted";
-        else if (controller.signal.aborted) outcome = "timeout";
-        else outcome = "network_error";
-      } finally {
-        clearTimeout(timeout);
-        signal.removeEventListener("abort", abort);
-      }
-      const headers: Record<string, string> = {};
-      for (const [key, value] of Object.entries(signed.headers)) headers[key.toLowerCase()] = BLOCKED_HEADERS.has(key.toLowerCase()) ? "[REDACTED]" : value;
-      attempts.push(Object.freeze({ deliveryIndex: delivery.index, eventId: delivery.event.id, attempt, outcome, ...(status === undefined ? {} : { status }), durationMs: Math.round(performance.now() - started), ambiguous: outcome === "timeout", headers: Object.freeze(headers), responseHeaders: Object.freeze(responseHeaders) }));
-      const shouldRetry = policy !== undefined && attempt < maxAttempts && (outcome === "timeout" && policy.on.includes("timeout") || outcome === "network_error" && policy.on.includes("network_error") || status !== undefined && status >= 500 && policy.on.includes("status_5xx"));
-      if (!shouldRetry || signal.aborted) break;
-      const delay = policy.delaysMs[attempt - 1] ?? 0;
-      if (delay > 0) await waitOrAbort(delay, signal);
+  const maxConcurrency = Math.min(config.maxConcurrency ?? 16, 1_000);
+  const results: InternalAttempt[] = [];
+  // Groups run in declaration order and settle before the next group starts; within a group the
+  // planned concurrency bounds in-flight requests and dispatch is released in stable index order.
+  for (let start = 0; start < plan.deliveries.length && !signal.aborted;) {
+    const groupIndex = plan.deliveries[start]?.groupIndex;
+    let end = start;
+    while (end < plan.deliveries.length && plan.deliveries[end]?.groupIndex === groupIndex) end += 1;
+    const group = plan.deliveries.slice(start, end);
+    start = end;
+    const groupConcurrency = Math.min(group[0]?.concurrency ?? 1, maxConcurrency);
+    const nested = await mapLimit(group, groupConcurrency, signal, (delivery) => executeDelivery(delivery, config, rootUrl, signal));
+    for (const attempts of nested) if (attempts !== undefined) results.push(...attempts);
+  }
+  return results;
+}
+
+async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal): Promise<InternalAttempt[]> {
+  if (delivery.scheduledOffsetMs > 0) await delay(delivery.scheduledOffsetMs, signal);
+  if (signal.aborted) return [] as InternalAttempt[];
+  const provider = config.providers[delivery.provider];
+  if (provider === undefined) throw new WebhookLabError("UNKNOWN_PROVIDER", "Scenario references an unknown provider");
+  const encoded = provider.encode(delivery.event);
+  const signed = provider.sign(encoded, new Date(0), delivery.signature);
+  const destination = new URL(delivery.path, rootUrl);
+  if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+  const attempts: InternalAttempt[] = [];
+  const policy = delivery.retry;
+  const maxAttempts = policy?.maxAttempts ?? 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const started = performance.now();
+    const controller = new AbortController();
+    const abort = (): void => controller.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    const timeout = setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), delivery.timeoutMs);
+    let outcome: SanitizedAttempt["outcome"] = "network_error";
+    let status: number | undefined;
+    let responseHeaders: Record<string, string> = {};
+    try {
+      const response = await fetch(destination, {
+        method: "POST",
+        headers: signed.headers,
+        body: signed.body.slice().buffer as ArrayBuffer,
+        // Never follow redirects: a 3xx is recorded as the response and is not retried.
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      outcome = "response";
+      status = response.status;
+      responseHeaders = Object.fromEntries(response.headers.entries());
+      await response.arrayBuffer();
+    } catch {
+      if (signal.aborted) outcome = "aborted";
+      else if (controller.signal.aborted) outcome = "timeout";
+      else outcome = "network_error";
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
     }
-    return attempts;
-  }).then((nested): InternalAttempt[] => nested.flat());
+    const sensitive = new Set(provider.sensitiveHeaders?.map((name) => name.toLowerCase()));
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(signed.headers)) {
+      const name = key.toLowerCase();
+      headers[name] = BLOCKED_HEADERS.has(name) || sensitive.has(name) ? "[REDACTED]" : value;
+    }
+    attempts.push(Object.freeze({ deliveryIndex: delivery.index, eventId: delivery.event.id, attempt, outcome, ...(status === undefined ? {} : { status }), durationMs: Math.round(performance.now() - started), ambiguous: outcome === "timeout", headers: Object.freeze(headers), responseHeaders: Object.freeze(responseHeaders) }));
+    const shouldRetry = policy !== undefined && attempt < maxAttempts && (outcome === "timeout" && policy.on.includes("timeout") || outcome === "network_error" && policy.on.includes("network_error") || status !== undefined && status >= 500 && policy.on.includes("status_5xx"));
+    if (!shouldRetry || signal.aborted) break;
+    const delay = policy.delaysMs[attempt - 1] ?? 0;
+    if (delay > 0) await waitOrAbort(delay, signal);
+  }
+  return attempts;
 }
 
 function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -141,7 +161,10 @@ const waitOrAbort = delay;
 async function runAssertion(definition: AssertionDefinition<never>, state: Readonly<Record<string, StateAdapter<unknown>>> | undefined, context: { runId: string; scenarioName: string; signal: AbortSignal }, attempts: readonly InternalAttempt[]): Promise<{ name: string; status: "passed" | "failed"; message?: string }> {
   const failures: string[] = [];
   if (definition.kind === "response") {
-    const failed = attempts.some((attempt) => attempt.status !== definition.expectedStatus);
+    // Evaluate the final attempt of each delivery so retry recovery is judged by its outcome; no response is a failure.
+    const finalAttempts = new Map<number, InternalAttempt>();
+    for (const attempt of attempts) finalAttempts.set(attempt.deliveryIndex, attempt);
+    const failed = finalAttempts.size === 0 || [...finalAttempts.values()].some((attempt) => attempt.status !== definition.expectedStatus);
     return { name: definition.name, status: failed ? "failed" : "passed", ...(failed ? { message: "response status did not match expected status" } : {}) };
   }
   if (definition.run === undefined || definition.adapter === undefined) return { name: definition.name, status: "failed", message: "State assertion requires adapter and callback" };
@@ -152,16 +175,37 @@ async function runAssertion(definition: AssertionDefinition<never>, state: Reado
   do {
     failures.length = 0;
     try {
-      const snapshot = await adapter.read(context);
-      await (definition.run as (state: unknown, check: AssertionCheck) => void | Promise<void>)(snapshot, check);
+      const run = definition.run as (state: unknown, check: AssertionCheck) => void | Promise<void>;
+      await boundBy(definition.timeoutMs === undefined ? undefined : Math.max(deadline - performance.now(), 1), context.signal, async () => {
+        const snapshot = await adapter.read(context);
+        await run(snapshot, check);
+      });
     } catch {
       failures.push("state assertion could not read or evaluate application state");
     }
     if (failures.length === 0) return { name: definition.name, status: "passed" };
     if (definition.timeoutMs === undefined || performance.now() >= deadline) break;
-    await new Promise<void>((resolve) => setTimeout(resolve, definition.intervalMs ?? 25));
+    await delay(definition.intervalMs ?? 25, context.signal);
   } while (!context.signal.aborted);
   return { name: definition.name, status: "failed", message: failures.join("; ") };
+}
+
+/** Settle `work` or reject once the deadline passes or the signal aborts, always clearing the timer. */
+async function boundBy(milliseconds: number | undefined, signal: AbortSignal, work: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    if (milliseconds !== undefined) timer = setTimeout(() => reject(new Error("deadline")), milliseconds);
+    onAbort = () => reject(new Error("aborted"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([work(), limit]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** Execute one scenario against the configured HTTP target. */
@@ -172,19 +216,21 @@ export async function runScenario(scenario: ScenarioDefinition, config: WebhookL
   const runId = randomUUID();
   const controller = new AbortController();
   const externalAbort = (): void => controller.abort();
-  options.signal?.addEventListener("abort", externalAbort, { once: true });
+  if (options.signal?.aborted === true) controller.abort();
+  else options.signal?.addEventListener("abort", externalAbort, { once: true });
   let attempts: InternalAttempt[] = [];
   const assertions: RunResult["assertions"][number][] = [];
   let primaryError: unknown;
   try {
     attempts = await executePlan(plan, config, target, controller.signal);
-    if (!controller.signal.aborted) {
+    const aborted = controller.signal.aborted;
+    if (!aborted) {
       for (const assertion of scenario.assertions ?? []) {
         assertions.push(await runAssertion(assertion, config.state, { runId, scenarioName: scenario.name, signal: controller.signal }, attempts));
       }
     }
     const sanitized = attempts.map(({ responseHeaders: _responseHeaders, ...attempt }) => Object.freeze(attempt));
-    return Object.freeze({ schemaVersion: 1, runId, scenario: plan.scenario, seed: plan.seed, status: assertions.some((item) => item.status === "failed") ? "failed" : "passed", attempts: Object.freeze(sanitized), assertions: Object.freeze(assertions), durationMs: Math.round(performance.now() - started) });
+    return Object.freeze({ schemaVersion: 1, runId, scenario: plan.scenario, seed: plan.seed, status: aborted || assertions.some((item) => item.status === "failed") ? "failed" : "passed", attempts: Object.freeze(sanitized), assertions: Object.freeze(assertions), durationMs: Math.round(performance.now() - started) });
   } catch (error) {
     primaryError = error;
     throw error;

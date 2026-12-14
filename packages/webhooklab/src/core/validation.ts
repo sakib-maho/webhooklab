@@ -26,15 +26,21 @@ const DeliverySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("sequence"), provider: z.string().min(1), events: z.array(EventSchema).min(1).max(10_000), order: z.array(z.number().int().nonnegative()), path: z.string().optional(), timeoutMs: z.number().int().min(1).max(120_000).optional(), retry: RetrySchema.optional(), signature: SignatureMutationSchema.optional() }).strict(),
 ]);
 
-const AssertionSchema = z.object({
-  kind: z.enum(["state", "response"]),
-  name: z.string().min(1),
-  adapter: z.string().optional(),
-  run: z.custom<(...args: never[]) => unknown>().optional(),
-  expectedStatus: z.number().int().min(100).max(599).optional(),
-  timeoutMs: z.number().int().min(1).max(120_000).optional(),
-  intervalMs: z.number().int().min(1).max(10_000).optional(),
-}).strict();
+const AssertionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("state"),
+    name: z.string().min(1),
+    adapter: z.string().min(1),
+    run: z.custom<(...args: never[]) => unknown>((value) => typeof value === "function"),
+    timeoutMs: z.number().int().min(1).max(120_000).optional(),
+    intervalMs: z.number().int().min(1).max(10_000).optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("response"),
+    name: z.string().min(1),
+    expectedStatus: z.number().int().min(100).max(599),
+  }).strict(),
+]);
 
 export const ScenarioSchema = z.object({
   name: z.string().min(1),

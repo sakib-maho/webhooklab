@@ -24,6 +24,7 @@ export function customProvider(options: CustomProviderOptions): WebhookProvider 
   return Object.freeze({
     id: options.id,
     path,
+    sensitiveHeaders: Object.freeze(options.hmac === undefined ? [] : [options.hmac.header.toLowerCase()]),
     encode(event: WebhookEvent): EncodedEvent {
       const body = new TextEncoder().encode(JSON.stringify(event));
       return Object.freeze({ eventId: event.id, eventType: event.type, body, contentType: "application/json" });
@@ -31,12 +32,13 @@ export function customProvider(options: CustomProviderOptions): WebhookProvider 
     sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest {
       const headers: Record<string, string> = { ...baseHeaders };
       if (headers["x-event-id"] === undefined) headers["x-event-id"] = event.eventId;
-      let body = event.body.slice();
+      const body = event.body.slice();
       if (options.hmac !== undefined) {
-        if (mutation?.kind === "changed_body" && body.length > 0) body[0] = (body[0] ?? 0) ^ 1;
         const secret = mutation?.kind === "wrong_secret" ? `${options.hmac.secret.toString()}-wrong` : options.hmac.secret;
         const input = options.hmac.signingInput?.(body, { id: event.eventId, type: event.eventType, data: null }, deliveredAt) ?? body;
         const digest = createHmac(options.hmac.algorithm ?? "sha256", secret).update(input).digest(options.hmac.encoding ?? "hex");
+        // Mutations apply after valid signing: the header stays valid for the original bytes only.
+        if (mutation?.kind === "changed_body" && body.length > 0) body[0] = (body[0] ?? 0) ^ 1;
         if (mutation?.kind !== "missing_header") headers[options.hmac.header.toLowerCase()] = mutation?.kind === "malformed_header" ? "not-a-signature" : `${options.hmac.prefix ?? ""}${digest}`;
       }
       return Object.freeze({ body, headers: Object.freeze(headers) });

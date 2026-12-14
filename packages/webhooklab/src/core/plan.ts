@@ -36,12 +36,12 @@ export function compileScenario(input: ScenarioDefinition, options: { readonly m
       for (const index of item.order) {
         const event = item.events[index];
         if (event === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Sequence references an unknown event");
-        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: deliveries.length, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
+        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: 0, concurrency: 1, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
       }
     } else {
       const count = item.kind === "duplicate" ? item.count : 1;
       for (let duplicateIndex = 0; duplicateIndex < count; duplicateIndex += 1) {
-        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event: item.event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: item.kind === "duplicate" ? groupIndex * 1_000 : deliveries.length, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
+        deliveries.push({ index: deliveries.length, groupIndex, attempt: 1, event: item.event, provider: item.provider, path: item.path ?? "/", scheduledOffsetMs: 0, concurrency: item.kind === "duplicate" ? item.concurrency ?? item.count : 1, timeoutMs: item.timeoutMs ?? 5_000, ...(item.retry === undefined ? {} : { retry: item.retry }), ...(item.signature === undefined ? {} : { signature: item.signature }) });
       }
     }
     groupIndex += 1;

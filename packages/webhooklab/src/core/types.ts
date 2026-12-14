@@ -18,6 +18,8 @@ export interface SignedRequest {
 
 export interface WebhookProvider {
   readonly id: string;
+  /** Header names whose values are credentials or signatures and must be redacted in reports. */
+  readonly sensitiveHeaders?: readonly string[];
   encode(event: WebhookEvent): EncodedEvent;
   sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
@@ -93,6 +95,8 @@ export interface PlannedDelivery {
   readonly provider: string;
   readonly path: string;
   readonly scheduledOffsetMs: number;
+  /** Maximum in-flight requests for this delivery group; groups run in index order and settle before the next starts. */
+  readonly concurrency: number;
   readonly timeoutMs: number;
   readonly retry?: RetryPolicy;
   readonly signature?: SignatureMutation;
