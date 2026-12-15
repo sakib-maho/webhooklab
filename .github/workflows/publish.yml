@@ -1,0 +1,60 @@
+name: Publish webhooklab to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact package version approved for release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Dispatch only from a version tag, after owner review. The environment must have
+    # required reviewers configured in repository settings; no npm token is used.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Validate owner-selected version and tag
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          test "$INPUT_VERSION" = "1.0.0"
+          test "$GIT_REF" = "refs/tags/v$INPUT_VERSION"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm soak
+      - run: pnpm verify:pack
+      - name: Require npm trusted publishing and provenance
+        run: npm install --global npm@11.5.1
+      - name: Recheck registry name and version immediately before publication
+        run: node scripts/check-npm-name.mjs
+      - name: Publish approved package
+        working-directory: packages/webhooklab
+        env:
+          WEBHOOKLAB_RELEASE_APPROVED: "true"
+        run: npm publish --provenance --access public

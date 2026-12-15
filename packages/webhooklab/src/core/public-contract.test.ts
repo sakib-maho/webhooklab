@@ -3,6 +3,7 @@ import { customProvider, defineConfig, defineScenario, expectState, github, stri
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { loadProject } from "./config.js";
 
 describe("public SDK contract", () => {
@@ -24,6 +25,15 @@ describe("public SDK contract", () => {
   it("keeps runtime and declaration exports rooted at the documented entry", async () => {
     const exports = await import("../../package.json", { with: { type: "json" } }) as { default: { exports: Record<string, { import: string; types: string }> } };
     expect(exports.default.exports["."]).toEqual({ types: "./dist/index.d.ts", import: "./dist/index.js" });
+  });
+
+  it("requires explicit protected release approval before npm can pack for publication", () => {
+    const guard = resolve(process.cwd(), "packages/webhooklab/scripts/assert-release-approval.mjs");
+    const blocked = spawnSync(process.execPath, [guard], { encoding: "utf8", env: { ...process.env, WEBHOOKLAB_RELEASE_APPROVED: "false" } });
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain("protected npm-publish environment");
+    const approved = spawnSync(process.execPath, [guard], { encoding: "utf8", env: { ...process.env, WEBHOOKLAB_RELEASE_APPROVED: "true" } });
+    expect(approved.status).toBe(0);
   });
 
   it("exports the provider constructors and timing-safe verifiers", () => {

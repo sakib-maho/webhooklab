@@ -4,13 +4,15 @@
   "type": "module",
   "packageManager": "pnpm@9.15.5",
   "engines": {
-    "node": ">=22"
+    "node": "^22.18.0 || ^24.0.0 || ^26.0.0"
   },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p packages/webhooklab/tsconfig.json && tsc --noEmit -p apps/fixture-app/tsconfig.json && tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --types node packages/webhooklab/typecheck-public.ts",
-    "test": "vitest run",
-    "build": "pnpm --filter webhooklab build"
+    "test": "node scripts/offline-test.mjs",
+    "build": "pnpm --filter webhooklab build",
+    "soak": "node --expose-gc packages/webhooklab/scripts/soak-1000.mjs --runs 10 --count 1000 --concurrency 32",
+    "verify:pack": "node scripts/verify-packed-consumer.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

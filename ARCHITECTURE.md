@@ -198,9 +198,17 @@ The CLI only passes sanitized SDK results plus source metadata to terminal/JSON 
 
 `defineConfig` validates config shape and URL syntax without enforcing loopback locality at module construction time. `loadProject` applies CLI target overrides before running the normal locality check, and `runScenario` always checks target safety before any request. This allows an explicit CLI `--allow-remote` flag without weakening the SDK's default-deny execution boundary.
 
+## Phase 4 release and verification decisions
+
+The package supports only the maintained Node.js LTS majors verified by the platform matrix. The package manifest uses an explicit major range, and CI tests each supported line on Linux, macOS, and Windows. Node.js 22 requires a minimum of 22.18 because the CLI supports native TypeScript config loading, which Node enabled by default in 22.18 ([official TypeScript runtime history](https://nodejs.org/api/typescript.html)). The current official release list identifies Node.js 22, 24, and 26 as LTS as of 2026-12-15: [Node.js release list](https://nodejs.org/en/about/previous-releases), [Node.js 26 LTS transition](https://nodejs.org/en/blog/release/v26.13.0).
+
+The offline test wrapper injects a Node preload that rejects non-loopback native Fetch calls and records any such attempt; the suite fails if the marker is written. The 1,000-delivery soak uses only an ephemeral 127.0.0.1 server, verifies delivery totals and concurrency, samples memory, explicitly runs GC between trials when available, checks one disposal per run, and closes all fixture sockets. Results are measurements of the named host, not a throughput guarantee for customer applications.
+
+The package remains unpublished. `prepublishOnly` refuses npm publication without an explicit release approval variable. `.github/workflows/publish.yml` has no push or tag trigger; it requires manual workflow dispatch from the exact v1.0.0 tag, a required reviewer in the GitHub `npm-publish` environment, OIDC permission, npm provenance, and an immediate registry version check. npm trusted-publisher settings can only be created in npm package settings after the package exists; record and configure that final npm-side binding only with the separately approved publication. No npm token is stored in the repository or workflow.
+
 ## 9. Configuration and compatibility
 
-- Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)); declare `engines.node` as `>=22`. Phase 1 CI tests Node.js 22 and 24 on Linux, macOS, and Windows as scoped in the roadmap. Node.js 26 is **unverified**: `engines.node: ">=22"` permits it, but no Phase 1 claim of Node.js 26 support is made until the Phase 4 compatibility matrix runs it in CI. Recheck the official release schedule before each release.
+- Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)). The package supports these LTS majors and CI verifies each on Linux, macOS, and Windows. Recheck the official release schedule before each release; update the support range and matrix when a maintained LTS line changes.
 - ESM-only package with strict TypeScript and declaration files.
 - Native `fetch`, `AbortSignal.timeout` or an owned `AbortController`, and `node:crypto`; no HTTP/signature dependencies.
 - Zod validates config, scenario inputs, provider fixtures, and persisted report schemas.

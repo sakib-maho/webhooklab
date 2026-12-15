@@ -1,6 +1,6 @@
 # CLI Specification
 
-Status: Phase 3 public contract for the `webhooklab` binary.
+Status: stable v1.0.0 CLI contract for the `webhooklab` binary; implementation and cross-platform verification are tracked in `ROADMAP.md`.
 
 ## Commands
 
