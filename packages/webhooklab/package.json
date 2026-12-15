@@ -3,14 +3,19 @@
   "version": "0.1.0",
   "description": "Deterministic local webhook reliability testing for Node.js",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "webhooklab": "./dist/cli/main.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": ["dist", "schemas"],
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json"
   },
@@ -19,6 +24,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "commander": "14.0.2",
     "zod": "4.6.7"
   }
 }

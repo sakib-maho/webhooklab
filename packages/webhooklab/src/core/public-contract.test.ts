@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customProvider, defineConfig, defineScenario, expectState, github, stripe, verifyGitHubSignature, verifyStripeSignature } from "../index.js";
+import { customProvider, defineConfig, defineScenario, expectState, github, stripe, validateConfig, verifyGitHubSignature, verifyStripeSignature } from "../index.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -31,6 +31,13 @@ describe("public SDK contract", () => {
     expect(typeof github).toBe("function");
     expect(typeof verifyStripeSignature).toBe("function");
     expect(typeof verifyGitHubSignature).toBe("function");
+  });
+
+  it("defers remote locality policy from definition to loading/execution boundaries", () => {
+    const remote = defineConfig({ target: { baseUrl: "https://example.com" }, providers: {} });
+    expect(remote.target.baseUrl).toBe("https://example.com");
+    expect(() => validateConfig(remote)).toThrowError(expect.objectContaining({ code: "UNSAFE_TARGET" }));
+    expect(() => validateConfig({ ...remote, target: { ...remote.target, allowRemote: true } })).not.toThrow();
   });
 
   it("loads and validates ESM configuration and scenario without freezing module-owned values", async () => {

@@ -28,7 +28,7 @@ import {
 } from "webhooklab";
 ```
 
-No class construction is required for common use. `defineConfig` validates and returns the caller's object without freezing or mutating it. `defineScenario` returns the scenario unchanged; `compileScenario` validates, detaches, and deeply freezes its own immutable plan. These helpers do not perform I/O. `runScenario` is the explicit I/O boundary.
+No class construction is required for common use. `defineConfig` validates structure and URL safety basics and returns the caller's object without freezing or mutating it. Loopback policy is enforced when a project is loaded or run so the CLI's explicit `--allow-remote` opt-in can be applied first; SDK execution still denies remote targets by default. `defineScenario` returns the scenario unchanged; `compileScenario` validates, detaches, and deeply freezes its own immutable plan. These helpers do not perform I/O. `runScenario` is the explicit I/O boundary.
 
 ## Configuration
 
@@ -55,10 +55,12 @@ export declare function defineConfig(
 Implementation schemas reject unknown keys. Custom, Stripe, and GitHub providers use in-memory string or byte-array secrets registered for redaction immediately. Event encoding serializes the validated `WebhookEvent` once to UTF-8 JSON; those exact bytes are sent and signed:
 
 ```ts
-customProvider({ id: "custom", hmac: { secret: process.env.WEBHOOK_SECRET ?? "local-test-secret", header: "x-signature" } });
+const secret = process.env.WEBHOOK_SECRET;
+if (secret === undefined) throw new Error("Set WEBHOOK_SECRET before loading this config");
+customProvider({ id: "custom", hmac: { secret, header: "x-signature" } });
 ```
 
-The Phase 1 CLI is not implemented, so there are no CLI secret options. The SDK does not freeze or mutate caller-owned configuration objects.
+CLI options never accept literal signing secrets. The SDK does not freeze or mutate caller-owned configuration objects.
 
 ## Provider contract
 
@@ -68,10 +70,15 @@ export interface WebhookProvider {
   readonly path?: string;
   readonly sensitiveHeaders?: readonly string[];
   readonly supportedSignatureMutations?: readonly SignatureMutation["kind"][];
+  registerSecrets?(registry: SecretRegistry): void;
   encode(event: WebhookEvent): EncodedEvent;
   sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
+```
 
+`registerSecrets` lets the runner or CLI add provider-owned signing material to a shared `SecretRegistry` without exposing secret bytes. Built-in providers implement it. `loadProject(configPath, scenarioPath, { allowRemote, cacheKey })` accepts the CLI's explicit remote-target opt-in and a per-run module cache key; loaded config objects are detached into a fresh config wrapper and are not frozen.
+
+```ts
 export interface EncodedEvent {
   readonly eventId: string;
   readonly eventType: string;

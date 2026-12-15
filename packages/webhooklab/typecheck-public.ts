@@ -1,4 +1,4 @@
-import { customProvider, defineConfig, defineScenario, expectResponseStatus, expectState, github, runScenario, SecretRegistry, stripe, verifyGitHubSignature, verifyStripeSignature, WebhookLabExecutionError, type GitHubProviderOptions, type RunResult, type StateAdapter, type StripeProviderOptions, type WebhookLabConfigInput } from "webhooklab";
+import { customProvider, defineConfig, defineScenario, expectResponseStatus, expectState, github, loadProject, runScenario, SecretRegistry, stripe, verifyGitHubSignature, verifyStripeSignature, WebhookLabExecutionError, type GitHubProviderOptions, type LoadProjectOptions, type RunResult, type StateAdapter, type StripeProviderOptions, type WebhookLabConfigInput } from "webhooklab";
 
 interface State { effects: number }
 const state: StateAdapter<State> = {
@@ -18,6 +18,7 @@ const stripeOptions: StripeProviderOptions = { secret: "local-stripe-secret", se
 const githubOptions: GitHubProviderOptions = { secret: "local-github-secret", eventName: "push", secretRegistry: registry };
 const stripeProvider = stripe(stripeOptions);
 const githubProvider = github(githubOptions);
+const projectOptions: LoadProjectOptions = { allowRemote: false, cacheKey: "public-contract" };
 verifyStripeSignature(new Uint8Array(), "", "secret", { now: new Date(0), toleranceSeconds: 0 });
 verifyGitHubSignature(new Uint8Array(), "", "secret");
 const config = defineConfig(configInput);
@@ -34,6 +35,7 @@ const scenario = defineScenario({
 });
 const result: Promise<RunResult> = runScenario(scenario, config);
 void result;
+void loadProject("webhooklab.config.mjs", "sample.webhook.mjs", projectOptions);
 void new WebhookLabExecutionError("SAMPLE", "typed sample error");
 void stripeProvider;
 void githubProvider;

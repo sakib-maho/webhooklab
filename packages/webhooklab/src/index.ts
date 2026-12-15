@@ -28,13 +28,16 @@ export type {
   WebhookLabConfigInput,
   WebhookProvider,
   SignatureMutation,
+  LoadProjectOptions,
 } from "./core/types.js";
 export type { StripeProviderOptions, StripeVerifyOptions } from "./providers/stripe.js";
 export type { GitHubProviderOptions } from "./providers/github.js";
 
 /** Validate an SDK configuration without taking ownership of caller objects. */
 export function defineConfig(config: import("./core/types.js").WebhookLabConfigInput): import("./core/types.js").WebhookLabConfig {
-  validateConfig(config);
+  // Target locality is enforced when a project is loaded or executed so the CLI's explicit
+  // --allow-remote opt-in can be applied before policy validation.
+  validateConfig(config, { deferRemoteTargetPolicy: true });
   return config as import("./core/types.js").WebhookLabConfig;
 }
 

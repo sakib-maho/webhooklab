@@ -34,6 +34,7 @@ export function stripe(options: StripeProviderOptions): WebhookProvider {
     ...(options.path === undefined ? {} : { path: options.path }),
     sensitiveHeaders: Object.freeze(["stripe-signature"]),
     supportedSignatureMutations: Object.freeze(["wrong_secret", "changed_body", "missing_header", "malformed_header", "stale_timestamp"] as const),
+    registerSecrets(target: SecretRegistry): void { target.register(secret); },
     encode(event: WebhookEvent): EncodedEvent {
       const body = encoder.encode(JSON.stringify(event));
       return Object.freeze({ eventId: event.id, eventType: event.type, body, contentType: "application/json" });
