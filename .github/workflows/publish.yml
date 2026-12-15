@@ -53,9 +53,9 @@ jobs:
       # Dependency lifecycle scripts must not run in a job that can mint an OIDC publish token.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm lint
+      - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm build
       - run: pnpm soak
       - run: pnpm verify:pack
       - name: Require npm trusted publishing and provenance
