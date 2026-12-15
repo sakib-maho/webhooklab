@@ -458,3 +458,56 @@ function normalizeReport(source: string): unknown {
   }
   return report;
 }
+
+describe("phase 3 review regressions", () => {
+  it("initializes into a non-empty project and refuses without writing when either generated file exists", async () => {
+    const root = await temporaryProject();
+    await writeFile(resolve(root, "package.json"), "{}\n");
+    const initialized = await cli(root, ["init"]).result;
+    expect(initialized.code).toBe(0);
+    expect(await readFile(resolve(root, "webhooklab.config.mjs"), "utf8")).toContain("customProvider");
+
+    const conflicted = await temporaryProject();
+    await mkdir(resolve(conflicted, "examples"), { recursive: true });
+    await writeFile(resolve(conflicted, "examples", "duplicate-once.webhook.mjs"), "keep me");
+    const refused = await cli(conflicted, ["init"]).result;
+    expect(refused.code).toBe(2);
+    await expect(stat(resolve(conflicted, "webhooklab.config.mjs"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(resolve(conflicted, "examples", "duplicate-once.webhook.mjs"), "utf8")).toBe("keep me");
+  });
+
+  it("maps a null secretRegistry to a configuration error with exit 2", async () => {
+    const root = await temporaryProject();
+    await writeFile(resolve(root, "webhooklab.config.mjs"), `import { customProvider } from ${JSON.stringify(sdkUrl)};\nexport default { target: { baseUrl: "http://127.0.0.1:1" }, providers: { custom: customProvider({ id: "custom" }) }, secretRegistry: null };\n`);
+    await writeFile(resolve(root, "s.webhook.mjs"), scenarioSource());
+    const result = await cli(root, ["validate", "s.webhook.mjs"]).result;
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Secret registry");
+  });
+
+  it("runs the documented duplicate-once example and catches five concurrent duplicate side effects", async () => {
+    const probe = await listen((_request, response) => response.end());
+    const port = (probe.server.address() as { port: number }).port;
+    await new Promise<void>((resolveClose) => { probe.server.closeAllConnections(); probe.server.close(() => resolveClose()); });
+    servers.splice(servers.indexOf(probe.server), 1);
+    const env = { WEBHOOKLAB_EXAMPLE_SECRET: "example-test-secret-not-real", WEBHOOKLAB_EXAMPLE_PORT: String(port) };
+    const app = spawn(process.execPath, [resolve(workspace, "examples/duplicate-once/app.mjs")], { env: { ...process.env, ...env }, stdio: "ignore" });
+    try {
+      const deadline = Date.now() + 5_000;
+      let ready = false;
+      while (!ready && Date.now() < deadline) {
+        ready = await fetch(`http://127.0.0.1:${port}/__state`).then((response) => response.ok, () => false);
+        if (!ready) await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      }
+      expect(ready).toBe(true);
+      const result = await cli(workspace, ["run", "examples/duplicate-once/duplicate-once.webhook.mjs", "-c", "examples/duplicate-once/webhooklab.config.mjs", "--no-color"], env).result;
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain("5 deliveries: 5 responses");
+      expect(result.stdout).toContain("duplicate side effects: expected 1, received 5");
+      expect(result.stdout).toContain("--seed 'invoice-once-v1'");
+      expect(result.stdout + result.stderr).not.toContain(env.WEBHOOKLAB_EXAMPLE_SECRET);
+    } finally {
+      app.kill();
+    }
+  }, 15_000);
+});

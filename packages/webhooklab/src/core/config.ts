@@ -34,7 +34,7 @@ export function validateConfig(input: unknown, options: { readonly deferRemoteTa
     }
   }
   if (config.maxConcurrency !== undefined && config.maxConcurrency > 1_000) throw new WebhookLabError("INVALID_CONFIG", "Concurrency exceeds the supported maximum");
-  if (config.secretRegistry !== undefined && (typeof config.secretRegistry.register !== "function" || typeof config.secretRegistry.registerDerived !== "function" || typeof config.secretRegistry.redact !== "function")) {
+  if (config.secretRegistry !== undefined && (config.secretRegistry === null || typeof config.secretRegistry !== "object" || typeof config.secretRegistry.register !== "function" || typeof config.secretRegistry.registerDerived !== "function" || typeof config.secretRegistry.redact !== "function")) {
     throw new WebhookLabError("INVALID_CONFIG", "Secret registry does not implement the required contract");
   }
   if (config.secretRegistry !== undefined) {

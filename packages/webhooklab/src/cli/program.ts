@@ -1,6 +1,6 @@
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import type { Writable } from "node:stream";
-import { mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { SecretRegistry } from "../core/secrets.js";
 import { loadProject } from "../core/config.js";
@@ -221,8 +221,13 @@ export function createProgram(env: CliEnvironment): Command {
     const configPath = resolve(root, "webhooklab.config.mjs");
     const scenarioPath = resolve(root, "examples", "duplicate-once.webhook.mjs");
     await mkdir(root, { recursive: true });
-    const existing = await readdir(root);
-    if (existing.length > 0 && options.force !== true) throw new CliFailure(2, "init target is not empty; use --force to replace generated files");
+    if (options.force !== true) {
+      // Check both destinations first so a conflict on either one leaves the directory unchanged.
+      for (const destination of [configPath, scenarioPath]) {
+        const exists = await lstat(destination).then(() => true, (error: unknown) => !(error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT"));
+        if (exists) throw new CliFailure(2, "a generated init file already exists; use --force to replace generated files");
+      }
+    }
     const config = `import { customProvider } from "webhooklab";\n\nexport default {\n  target: { baseUrl: "http://127.0.0.1:3000" },\n  providers: { custom: customProvider({ id: "custom" }) },\n};\n`;
     const scenario = `export default {\n  name: "replace with your webhook scenario",\n  deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_local", type: "example.event", data: {} } }],\n};\n`;
     await writeAtomicReport(configPath, config, options.force === true);
