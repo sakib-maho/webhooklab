@@ -20,7 +20,7 @@ Deliverable: documentation-only repository baseline.
 
 ## Phase 1 — Deterministic core and custom provider
 
-Status: implementation complete on `feat/phase-1-deterministic-core`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. CLI workflow expansion remains scheduled for Phase 3.
+Status: implementation complete on `feat/phase-1-deterministic-core`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 is unverified until Phase 4. CLI workflow expansion remains scheduled for Phase 3.
 
 Goal: prove the execution model end to end with the fewest moving parts.
 
@@ -47,7 +47,7 @@ Acceptance criteria:
 - [x] Public type examples compile, internal modules cannot be imported through package exports, and public SDK functions carry TSDoc.
 - [x] Secret canaries are checked in reports, assertion diagnostics, and signature headers.
 
-Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --force`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (50 tests), and `pnpm build` passed. A clean package tarball was installed offline into a temporary consumer; public SDK declarations compiled, runtime exports loaded, and internal subpaths were blocked. The plan suite verified 100 consecutive deterministic compiles. On commit `fb800ce`, all six CI jobs passed on both push and pull-request workflow runs (Node.js 22 and 24 on Ubuntu, macOS, and Windows). Full CLI functionality and machine reporters remain scheduled for Phase 3.
+Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --force`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (52 tests), and `pnpm build` passed. A clean package tarball was installed offline into a temporary consumer; public SDK declarations compiled, runtime exports loaded, and internal subpaths were blocked. The plan suite verified 100 consecutive deterministic compiles. On commit `fb800ce`, all six CI jobs passed on both push and pull-request workflow runs (Node.js 22 and 24 on Ubuntu, macOS, and Windows). Full CLI functionality and machine reporters remain scheduled for Phase 3.
 
 ## Phase 2 — Stripe and GitHub fidelity
 

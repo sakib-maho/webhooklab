@@ -221,12 +221,26 @@ async function boundBy(milliseconds: number | undefined, signal: AbortSignal, wo
   }
 }
 
+/** Reject unknown providers, origin-changing paths, and unknown state adapters before any request is sent. */
+function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: WebhookLabConfig, rootUrl: URL): void {
+  for (const delivery of plan.deliveries) {
+    const provider = config.providers[delivery.provider];
+    if (provider === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown provider");
+    const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
+    if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+  }
+  for (const assertion of scenario.assertions ?? []) {
+    if (assertion.kind === "state" && config.state?.[assertion.adapter] === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown state adapter");
+  }
+}
+
 /** Execute one scenario against the configured HTTP target. */
 export async function runScenario(scenario: ScenarioDefinition, config: WebhookLabConfig, options: RunOptions = {}): Promise<RunResult> {
   const startedAt = new Date().toISOString();
   const started = performance.now();
   const target = validateTarget(config);
   const plan = compileScenario(scenario, { ...(options.seed === undefined ? {} : { seed: options.seed }), ...(config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries }), ...(config.target.defaultTimeoutMs === undefined ? {} : { defaultTimeoutMs: config.target.defaultTimeoutMs }) });
+  preflight(plan, scenario, config, target);
   const runId = randomUUID();
   const controller = new AbortController();
   const externalAbort = (): void => controller.abort();

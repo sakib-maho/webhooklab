@@ -186,7 +186,7 @@ Phase 1 also adds `StateCheck.match`, bounded eventual state assertions, `RunRes
 
 ## 9. Configuration and compatibility
 
-- Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)); declare `engines.node` as `>=22`. Phase 1 CI tests Node.js 22 and 24 on Linux, macOS, and Windows as scoped in the roadmap. Add each newly maintained LTS to CI before a release, and recheck the official release schedule then.
+- Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)); declare `engines.node` as `>=22`. Phase 1 CI tests Node.js 22 and 24 on Linux, macOS, and Windows as scoped in the roadmap. Node.js 26 is **unverified**: `engines.node: ">=22"` permits it, but no Phase 1 claim of Node.js 26 support is made until the Phase 4 compatibility matrix runs it in CI. Recheck the official release schedule before each release.
 - ESM-only package with strict TypeScript and declaration files.
 - Native `fetch`, `AbortSignal.timeout` or an owned `AbortController`, and `node:crypto`; no HTTP/signature dependencies.
 - Zod validates config, scenario inputs, provider fixtures, and persisted report schemas.

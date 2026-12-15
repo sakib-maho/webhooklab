@@ -12,7 +12,11 @@ function stableJson(value: unknown): string {
 }
 
 function cloneJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    throw new WebhookLabError("INVALID_SCENARIO", "Event data must be JSON-serializable");
+  }
 }
 
 function deepFreeze<T>(value: T): T {
@@ -33,6 +37,7 @@ export function compileScenario(input: ScenarioDefinition, options: { readonly m
   const parsed = ScenarioSchema.safeParse(input);
   if (!parsed.success) throw new WebhookLabError("INVALID_SCENARIO", "Scenario definition is invalid");
   const scenario = parsed.data;
+  cloneJson(scenario.deliveries); // typed INVALID_SCENARIO for non-JSON event data before seed derivation
   const seedInput = options.seed ?? scenario.seed ?? stableJson(scenario);
   const seed = typeof seedInput === "string" ? seedInput : String(seedInput);
   const deliveries: PlannedDelivery[] = [];

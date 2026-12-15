@@ -312,7 +312,7 @@ describe("phase 1 regressions", () => {
     const adapter: StateAdapter<{ count: number }> = { name: "db", async read() { return { count: 0 }; } };
     const result = await runScenario({ name: "assertion mismatch", deliveries: [{ kind: "single", provider: "custom", event }], assertions: [{ kind: "state", name: "count", adapter: "db", run(state, check) { check.equal((state as { count: number }).count, 1); } }] }, { target: { baseUrl }, providers: { custom: customProvider({ id: "custom" }) }, state: { db: adapter } });
     expect(result.status).toBe("failed");
-    await expect(runScenario({ name: "unknown provider", deliveries: [{ kind: "single", provider: "missing", event }] }, { target: { baseUrl }, providers: {} })).rejects.toMatchObject({ name: "WebhookLabExecutionError", code: "UNKNOWN_PROVIDER" });
+    await expect(runScenario({ name: "unknown provider", deliveries: [{ kind: "single", provider: "missing", event }] }, { target: { baseUrl }, providers: {} })).rejects.toMatchObject({ name: "WebhookLabError", code: "INVALID_SCENARIO" });
   });
 
   it("keeps secret canaries out of typed execution errors", async () => {
@@ -336,5 +336,22 @@ describe("phase 1 regressions", () => {
     const baseUrl = await target((_body, _headers, response) => { setTimeout(() => response.writeHead(200).end(), 150); });
     const result = await runScenario({ name: "default timeout", deliveries: [{ kind: "single", provider: "custom", event }] }, { target: { baseUrl, defaultTimeoutMs: 50 }, providers: { custom: customProvider({ id: "custom" }) } });
     expect(result.attempts[0]).toMatchObject({ outcome: "timeout", ambiguous: true });
+  });
+});
+
+describe("pre-request scenario validation", () => {
+  it("rejects a later unknown provider, origin-changing path, or unknown adapter before the first request", async () => {
+    let requests = 0;
+    const baseUrl = await target((_body, _headers, response) => { requests += 1; response.writeHead(200).end(); });
+    const config = { target: { baseUrl }, providers: { custom: customProvider({ id: "custom" }) } };
+    const valid = { kind: "single", provider: "custom", event } as const;
+    await expect(runScenario({ name: "provider", deliveries: [valid, { ...valid, provider: "missing" }] }, config)).rejects.toMatchObject({ name: "WebhookLabError", code: "INVALID_SCENARIO" });
+    await expect(runScenario({ name: "path", deliveries: [valid, { ...valid, path: "http://example.com/steal" }] }, config)).rejects.toMatchObject({ name: "WebhookLabError", code: "UNSAFE_TARGET" });
+    await expect(runScenario({ name: "adapter", deliveries: [valid], assertions: [{ kind: "state", name: "x", adapter: "missing", run: () => undefined }] }, config)).rejects.toMatchObject({ name: "WebhookLabError", code: "INVALID_SCENARIO" });
+    expect(requests).toBe(0);
+  });
+
+  it("rejects non-JSON event data with a typed error", () => {
+    expect(() => compileScenario({ name: "bigint", deliveries: [{ kind: "single", provider: "custom", event: { ...event, data: 1n } }] })).toThrow(expect.objectContaining({ code: "INVALID_SCENARIO" }));
   });
 });
