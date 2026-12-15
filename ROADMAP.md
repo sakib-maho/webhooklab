@@ -20,7 +20,7 @@ Deliverable: documentation-only repository baseline.
 
 ## Phase 1 — Deterministic core and custom provider
 
-Status: implementation complete on `feat/phase-1-deterministic-core`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 is unverified until Phase 4. CLI workflow expansion remains scheduled for Phase 3.
+Status: complete and merged to `main` at approved Phase 1 commit `45339e2` (merge commit `d4e7684`). Owner approved Phase 1 after Claude's final GO verdict at `45339e2`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 is unverified until Phase 4. CLI workflow expansion remains scheduled for Phase 3.
 
 Goal: prove the execution model end to end with the fewest moving parts.
 
@@ -51,6 +51,8 @@ Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --fo
 
 ## Phase 2 — Stripe and GitHub fidelity
 
+Status: implementation in progress on `feat/phase-2-provider-fidelity`.
+
 Goal: provide trustworthy built-in providers without adding network dependencies.
 
 Scope:
@@ -62,13 +64,16 @@ Scope:
 
 Acceptance criteria:
 
-- Provider golden vectors match independently computed Node.js Crypto values for exact raw bytes.
-- Changing one body byte invalidates the original signature in conformance receivers.
-- Duplicate/retry deliveries preserve each provider's logical identity semantics.
-- Fixed clocks make timestamped signatures deterministic.
-- No test contacts Stripe, GitHub, or any external host and no real credentials are required.
-- Signature comparisons supplied by WebhookLab helpers are timing-safe after length validation.
-- Every signature/header value and its common encodings pass the output canary scan.
+- [x] Stripe and GitHub providers encode UTF-8 JSON once and sign the exact bytes; GitHub's published vector and a synthetic Stripe vector match independent Node.js Crypto calculations.
+- [x] Independent loopback conformance receivers accept both provider requests; one-byte body mutation invalidates each original signature.
+- [x] Stripe event identity/body survive retries while each attempt gets the timestamp from its sampled clock; GitHub delivery identity survives concurrent duplicates.
+- [x] Fixed clocks produce stable timestamped signatures; Stripe stale-timestamp verification and unsupported GitHub mutation preflight are covered.
+- [x] Invalid signature mutations cover wrong secret, changed body, missing header, and malformed header for both providers; no tests make external network calls or require real credentials.
+- [x] Public verification helpers use timing-safe comparison only after digest length validation.
+- [x] Raw secrets, provider signatures, hex/base64/URL-encoded forms are absent from sanitized reports and typed execution errors.
+- [x] Root SDK exports, strict declarations, package tarball installation, runtime imports, and packed consumer compilation are verified.
+
+Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (63 tests; original 52 preserved), `git diff --check`, and offline tarball consumer runtime/declaration checks passed. CI matrix results are pending PR #2.
 
 ## Phase 3 — CLI and durable reports
 

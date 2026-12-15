@@ -1,6 +1,8 @@
 export { compileScenario } from "./core/plan.js";
 export { runScenario } from "./core/runner.js";
 export { customProvider } from "./providers/custom.js";
+export { github, verifyGitHubSignature } from "./providers/github.js";
+export { stripe, verifyStripeSignature } from "./providers/stripe.js";
 export { loadProject, validateConfig } from "./core/config.js";
 export { expectResponseStatus, expectState } from "./core/state-assertions.js";
 export { SecretRegistry } from "./core/secrets.js";
@@ -25,7 +27,10 @@ export type {
   WebhookLabConfig,
   WebhookLabConfigInput,
   WebhookProvider,
+  SignatureMutation,
 } from "./core/types.js";
+export type { StripeProviderOptions, StripeVerifyOptions } from "./providers/stripe.js";
+export type { GitHubProviderOptions } from "./providers/github.js";
 
 /** Validate an SDK configuration without taking ownership of caller objects. */
 export function defineConfig(config: import("./core/types.js").WebhookLabConfigInput): import("./core/types.js").WebhookLabConfig {

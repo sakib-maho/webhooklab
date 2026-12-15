@@ -22,6 +22,8 @@ export interface WebhookProvider {
   readonly path?: string;
   /** Header names whose values are credentials or signatures and must be redacted in reports. */
   readonly sensitiveHeaders?: readonly string[];
+  /** Signature mutations this provider can model; unsupported mutations fail preflight. */
+  readonly supportedSignatureMutations?: readonly SignatureMutation["kind"][];
   encode(event: WebhookEvent): EncodedEvent;
   sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
@@ -30,7 +32,8 @@ export type SignatureMutation =
   | { readonly kind: "wrong_secret" }
   | { readonly kind: "changed_body" }
   | { readonly kind: "missing_header" }
-  | { readonly kind: "malformed_header" };
+  | { readonly kind: "malformed_header" }
+  | { readonly kind: "stale_timestamp"; readonly ageMs: number };
 
 export interface AssertionCheck {
   equal<T>(actual: T, expected: T, message?: string): void;
@@ -177,6 +180,7 @@ export interface InternalAttempt extends SanitizedAttempt {
 export interface RunOptions {
   readonly seed?: string | number;
   readonly signal?: AbortSignal;
+  readonly clock?: () => Date;
 }
 
 export class WebhookLabError extends Error {

@@ -57,7 +57,7 @@ async function mapLimit<T, U>(items: readonly T[], limit: number, signal: AbortS
   return output;
 }
 
-async function executePlan(plan: DeliveryPlan, config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal): Promise<InternalAttempt[]> {
+async function executePlan(plan: DeliveryPlan, config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal, clock: () => Date): Promise<InternalAttempt[]> {
   const limit = config.maxDeliveries ?? 10_000;
   if (plan.deliveries.length > limit) throw new WebhookLabError("DELIVERY_LIMIT_EXCEEDED", "Scenario exceeds the configured delivery limit");
   const maxConcurrency = Math.min(config.maxConcurrency ?? 16, 1_000);
@@ -72,20 +72,19 @@ async function executePlan(plan: DeliveryPlan, config: WebhookLabConfig, rootUrl
     start = end;
     const groupConcurrency = Math.min(group[0]?.concurrency ?? 1, maxConcurrency);
     const groupStartedAt = performance.now();
-    const nested = await mapLimit(group, groupConcurrency, signal, (delivery) => executeDelivery(delivery, config, rootUrl, signal, groupStartedAt));
+    const nested = await mapLimit(group, groupConcurrency, signal, (delivery) => executeDelivery(delivery, config, rootUrl, signal, clock, groupStartedAt));
     for (const attempts of nested) if (attempts !== undefined) results.push(...attempts);
   }
   return results;
 }
 
-async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal, groupStartedAt: number): Promise<InternalAttempt[]> {
+async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal, clock: () => Date, groupStartedAt: number): Promise<InternalAttempt[]> {
   const remainingOffsetMs = scheduledDelayAt(groupStartedAt, delivery.scheduledOffsetMs, performance.now());
   if (remainingOffsetMs > 0) await delay(remainingOffsetMs, signal);
   if (signal.aborted) return [] as InternalAttempt[];
   const provider = config.providers[delivery.provider];
   if (provider === undefined) throw new WebhookLabError("UNKNOWN_PROVIDER", "Scenario references an unknown provider");
   const encoded = provider.encode(delivery.event);
-  const signed = provider.sign(encoded, new Date(0), delivery.signature);
   const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
   if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
   const attempts: InternalAttempt[] = [];
@@ -93,11 +92,15 @@ async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], con
   const maxAttempts = policy?.maxAttempts ?? 1;
   const secretRegistry = config.secretRegistry;
   const sensitiveHeaderNames = new Set(provider.sensitiveHeaders?.map((name) => name.toLowerCase()));
-  for (const [name, value] of Object.entries(signed.headers)) {
-    if (sensitiveHeaderNames.has(name.toLowerCase())) secretRegistry?.registerDerived(value);
-  }
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (signal.aborted) break;
+    const clockValue = clock();
+    if (!(clockValue instanceof Date) || !Number.isFinite(clockValue.getTime())) throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock returned an invalid date");
+    const signedAt = new Date(clockValue.getTime());
+    const signed = provider.sign(encoded, signedAt, delivery.signature);
+    for (const [name, value] of Object.entries(signed.headers)) {
+      if (sensitiveHeaderNames.has(name.toLowerCase())) secretRegistry?.registerDerived(value);
+    }
     const started = performance.now();
     const controller = new AbortController();
     const abort = (): void => controller.abort();
@@ -228,6 +231,7 @@ function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: Web
     if (provider === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown provider");
     const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
     if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+    if (delivery.signature !== undefined && !provider.supportedSignatureMutations?.includes(delivery.signature.kind)) throw new WebhookLabError("UNSUPPORTED_SIGNATURE_MUTATION", "Selected provider does not support this signature mutation");
   }
   for (const assertion of scenario.assertions ?? []) {
     if (assertion.kind === "state" && config.state?.[assertion.adapter] === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown state adapter");
@@ -236,7 +240,10 @@ function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: Web
 
 /** Execute one scenario against the configured HTTP target. */
 export async function runScenario(scenario: ScenarioDefinition, config: WebhookLabConfig, options: RunOptions = {}): Promise<RunResult> {
-  const startedAt = new Date().toISOString();
+  const clock = options.clock ?? (() => new Date());
+  const initialClock = clock();
+  if (!(initialClock instanceof Date) || !Number.isFinite(initialClock.getTime())) throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock returned an invalid date");
+  const startedAt = initialClock.toISOString();
   const started = performance.now();
   const target = validateTarget(config);
   const plan = compileScenario(scenario, { ...(options.seed === undefined ? {} : { seed: options.seed }), ...(config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries }), ...(config.target.defaultTimeoutMs === undefined ? {} : { defaultTimeoutMs: config.target.defaultTimeoutMs }) });
@@ -250,7 +257,7 @@ export async function runScenario(scenario: ScenarioDefinition, config: WebhookL
   const assertions: RunResult["assertions"][number][] = [];
   let primaryError: unknown;
   try {
-    attempts = await executePlan(plan, config, target, controller.signal);
+    attempts = await executePlan(plan, config, target, controller.signal, clock);
     const aborted = controller.signal.aborted;
     if (!aborted) {
       for (const assertion of scenario.assertions ?? []) {

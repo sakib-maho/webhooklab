@@ -18,6 +18,7 @@ const SignatureMutationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("changed_body") }).strict(),
   z.object({ kind: z.literal("missing_header") }).strict(),
   z.object({ kind: z.literal("malformed_header") }).strict(),
+  z.object({ kind: z.literal("stale_timestamp"), ageMs: z.number().int().positive().max(86_400_000) }).strict(),
 ]);
 
 const DeliverySchema = z.discriminatedUnion("kind", [

@@ -1,6 +1,6 @@
 # Public SDK Specification
 
-Status: Phase 1 public contract for `webhooklab` 0.x. The exposed implementation is narrower than the eventual CLI and provider specifications; only exports listed below are implemented.
+Status: Phase 2 public contract for `webhooklab` 0.x. The exposed implementation is narrower than the eventual CLI specification; only exports listed below are implemented.
 
 ## Import surface
 
@@ -12,6 +12,10 @@ import {
   expectState,
   runScenario,
   customProvider,
+  stripe,
+  github,
+  verifyStripeSignature,
+  verifyGitHubSignature,
   SecretRegistry,
   WebhookLabError,
   WebhookLabExecutionError,
@@ -48,7 +52,7 @@ export declare function defineConfig(
 ): WebhookLabConfig;
 ```
 
-Implementation schemas reject unknown keys. Phase 1 only implements `customProvider`; its HMAC secret is provided in memory as a string or byte array and is registered for redaction immediately:
+Implementation schemas reject unknown keys. Custom, Stripe, and GitHub providers use in-memory string or byte-array secrets registered for redaction immediately. Event encoding serializes the validated `WebhookEvent` once to UTF-8 JSON; those exact bytes are sent and signed:
 
 ```ts
 customProvider({ id: "custom", hmac: { secret: process.env.WEBHOOK_SECRET ?? "local-test-secret", header: "x-signature" } });
@@ -63,6 +67,7 @@ export interface WebhookProvider {
   readonly id: string;
   readonly path?: string;
   readonly sensitiveHeaders?: readonly string[];
+  readonly supportedSignatureMutations?: readonly SignatureMutation["kind"][];
   encode(event: WebhookEvent): EncodedEvent;
   sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
@@ -81,7 +86,7 @@ export interface SignedRequest {
 
 ```
 
-Phase 1 custom provider options:
+Custom provider options:
 
 ```ts
 customProvider({
@@ -95,6 +100,15 @@ customProvider({
 
 The HMAC supports SHA-256/SHA-512, hex/base64 encoding, a prefix, and a custom signing-input callback. Provider signatures use the exact encoded body bytes.
 The provider `path` is used as the default request path; an explicit delivery `path` overrides it.
+
+```ts
+stripe({ secret: process.env.STRIPE_WEBHOOK_SECRET!, path: "/webhooks/stripe", secretRegistry });
+github({ secret: process.env.GITHUB_WEBHOOK_SECRET!, eventName: "issues", path: "/webhooks/github", secretRegistry });
+```
+
+Stripe adds `Stripe-Signature: t=<unix-seconds>,v1=<hex HMAC-SHA256>` over UTF-8 `<t>.<raw-body>`. GitHub adds `X-Hub-Signature-256: sha256=<hex HMAC-SHA256>`, `X-GitHub-Event`, and `X-GitHub-Delivery` equal to the event id. Duplicate and retry requests retain logical identity. `RunOptions.clock` supplies deterministic run metadata and signing time; it defaults to the system clock and is sampled once at run start and once per HTTP attempt.
+
+`verifyStripeSignature(rawBody, header, secret, { now, toleranceSeconds })` and `verifyGitHubSignature(rawBody, header, secret)` verify exact bytes and return `false` for malformed, missing, or incorrect headers. Stripe defaults to a 300-second past-age tolerance; zero disables age checks. Future timestamps are accepted, matching stripe-node. Both helpers validate digest lengths before `timingSafeEqual`. Signature mutation supports Stripe-only `{ kind: "stale_timestamp", ageMs }`; providers declare supported mutations, and unsupported mutations fail preflight.
 
 ## Scenario DSL
 
@@ -207,6 +221,7 @@ Phase 1 implements `expectResponseStatus`, which checks the final attempt for ev
 export interface RunOptions {
   readonly seed?: string | number;
   readonly signal?: AbortSignal;
+  readonly clock?: () => Date;
 }
 
 export interface RunResult {

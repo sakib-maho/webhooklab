@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customProvider, defineConfig, defineScenario, expectState } from "../index.js";
+import { customProvider, defineConfig, defineScenario, expectState, github, stripe, verifyGitHubSignature, verifyStripeSignature } from "../index.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -24,6 +24,13 @@ describe("public SDK contract", () => {
   it("keeps runtime and declaration exports rooted at the documented entry", async () => {
     const exports = await import("../../package.json", { with: { type: "json" } }) as { default: { exports: Record<string, { import: string; types: string }> } };
     expect(exports.default.exports["."]).toEqual({ types: "./dist/index.d.ts", import: "./dist/index.js" });
+  });
+
+  it("exports the provider constructors and timing-safe verifiers", () => {
+    expect(typeof stripe).toBe("function");
+    expect(typeof github).toBe("function");
+    expect(typeof verifyStripeSignature).toBe("function");
+    expect(typeof verifyGitHubSignature).toBe("function");
   });
 
   it("loads and validates ESM configuration and scenario without freezing module-owned values", async () => {
