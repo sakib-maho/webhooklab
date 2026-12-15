@@ -1,0 +1,5 @@
+{
+  "name": "@webhooklab/fixture-app",
+  "private": true,
+  "type": "module"
+}

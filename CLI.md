@@ -75,7 +75,7 @@ Individual network outcomes expected by a scenario do not cause exit 3. An unhan
 ## Safety behavior
 
 - Loopback hosts (`localhost`, `127.0.0.0/8`, and `::1`) are allowed by default; all others require explicit opt-in.
-- Redirects are rejected by default. If enabled, every hop is rechecked against the remote-target policy and sensitive headers are never forwarded across origins.
+- Phase 1 never follows redirects: the SDK rejects `followRedirects: true`, and native Fetch records a 3xx response without following or retrying it. Any later CLI redirect option requires a separate contract and per-hop target checks before it is implemented.
 - Secret options name environment variables; no option accepts a literal signing secret.
 - The CLI never phones home, checks for updates, or emits telemetry.
 - Report files are created without overwriting an existing file unless `--force` is explicitly supplied.

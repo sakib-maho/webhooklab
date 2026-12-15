@@ -1,0 +1,25 @@
+{
+  "name": "webhooklab-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.5",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p packages/webhooklab/tsconfig.json && tsc --noEmit -p apps/fixture-app/tsconfig.json && tsc --noEmit --strict --module NodeNext --moduleResolution NodeNext --target ES2022 --types node packages/webhooklab/typecheck-public.ts",
+    "test": "vitest run",
+    "build": "pnpm --filter webhooklab build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@typescript-eslint/eslint-plugin": "8.56.1",
+    "@typescript-eslint/parser": "8.56.1",
+    "commander": "14.0.2",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7",
+    "zod": "4.6.7"
+  }
+}

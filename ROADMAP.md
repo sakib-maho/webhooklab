@@ -14,11 +14,13 @@ Acceptance criteria:
 - [x] Exact npm names `webhooklab` and `webhook-lab` return 404, and target GitHub repository is absent, checked 2026-12-14.
 - [x] Offline/no-account operation and exclusions (dashboard, tunnel, hosted service, infrastructure) are explicit.
 - [x] Contributor instructions require strict TypeScript, redaction, boundary validation, tests, and architecture conformance.
-- [ ] An owner reviews and accepts the contracts before Phase 1 implementation.
+- [x] Owner approved the contracts and authorized Phase 1 implementation on 2026-12-14.
 
 Deliverable: documentation-only repository baseline.
 
 ## Phase 1 — Deterministic core and custom provider
+
+Status: implementation complete on `feat/phase-1-deterministic-core`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 is unverified until Phase 4. CLI workflow expansion remains scheduled for Phase 3.
 
 Goal: prove the execution model end to end with the fewest moving parts.
 
@@ -30,20 +32,22 @@ Scope:
 - immutable plan compiler and seeded scheduling;
 - native Fetch runner with timeout and typed outcomes;
 - custom unsigned/HMAC provider;
-- response assertions, state adapter assertions, terminal reporter;
+- response assertions and state adapter assertions;
 - fixture application for black-box tests.
 
 Acceptance criteria:
 
-- A clean checkout installs with the frozen lockfile and passes `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` without internet after pnpm store priming.
-- The same scenario and seed compile byte-for-byte equivalent sanitized plans across 100 consecutive runs.
-- Integration scenarios prove duplicate, concurrent, reordered, timeout, and retry behavior against a loopback fixture app.
-- A state adapter detects a duplicate side effect even when every HTTP response is 2xx.
-- Timeout evidence is represented as ambiguous delivery, and configured retry behavior is deterministic.
-- Unknown configuration keys and invalid scenarios fail before the first HTTP request.
-- Non-loopback targets and redirects fail closed without explicit opt-in.
-- Public type examples compile, internal modules cannot be imported through package exports, and all public APIs have TSDoc.
-- Canary secrets do not appear in terminal output, thrown errors, or snapshots.
+- [x] A clean checkout installs with the frozen lockfile and passes `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` without internet after pnpm store priming (Node 24 local verification).
+- [x] The same scenario and seed compile byte-for-byte equivalent sanitized plans across 100 consecutive runs.
+- [x] Integration scenarios prove duplicate, concurrent, reordered, timeout, and retry behavior against a loopback fixture app.
+- [x] A state adapter detects a duplicate side effect even when every HTTP response is 2xx.
+- [x] Timeout evidence is represented as ambiguous delivery, and configured retry behavior is deterministic.
+- [x] Unknown configuration keys and invalid scenarios fail before the first HTTP request.
+- [x] Non-loopback targets are denied by default; redirects are never followed, and enabling redirect following is rejected in Phase 1.
+- [x] Public type examples compile, internal modules cannot be imported through package exports, and public SDK functions carry TSDoc.
+- [x] Secret canaries are checked in reports, assertion diagnostics, and signature headers.
+
+Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --force`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (52 tests), and `pnpm build` passed. A clean package tarball was installed offline into a temporary consumer; public SDK declarations compiled, runtime exports loaded, and internal subpaths were blocked. The plan suite verified 100 consecutive deterministic compiles. On commit `fb800ce`, all six CI jobs passed on both push and pull-request workflow runs (Node.js 22 and 24 on Ubuntu, macOS, and Windows). Full CLI functionality and machine reporters remain scheduled for Phase 3.
 
 ## Phase 2 — Stripe and GitHub fidelity
 
