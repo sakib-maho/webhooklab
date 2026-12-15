@@ -334,7 +334,9 @@ describe("spawned webhooklab CLI", () => {
     const marker = resolve(root, "disposed.txt");
     const signalMarker = resolve(root, "send-sigint");
     const signalModule = resolve(root, "signal-child.mjs");
-    await writeFile(signalModule, `import { existsSync } from "node:fs";\nconst timer = setInterval(() => { if (existsSync(process.env.WEBHOOKLAB_SIGNAL_MARKER ?? "")) { clearInterval(timer); process.kill(process.pid, "SIGINT"); } }, 10);\n`);
+    // Emit the Node SIGINT event inside the child. Windows CI cannot send POSIX
+    // console signals to a spawned process, but this exercises the real handler.
+    await writeFile(signalModule, `import { existsSync } from "node:fs";\nconst timer = setInterval(() => { if (existsSync(process.env.WEBHOOKLAB_SIGNAL_MARKER ?? "")) { clearInterval(timer); process.emit("SIGINT"); } }, 10);\n`);
     await writeProject(root, app.baseUrl, { secretEnv: "WEBHOOKLAB_TEST_SECRET", state: true, disposeMarker: marker });
     await writeFile(resolve(root, "hang.webhook.mjs"), `import { defineScenario } from ${JSON.stringify(sdkUrl)};\nexport default defineScenario({ name: "interrupt", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_hang", type: "test", data: null }, timeoutMs: 60000 }] });\n`);
     const output = resolve(root, "partial.json");
