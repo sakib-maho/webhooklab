@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { customProvider } from "../providers/custom.js";
 import { runScenario } from "./runner.js";
 import { validateConfig } from "./config.js";
+import { SecretRegistry } from "./secrets.js";
 import type { ScenarioDefinition, StateAdapter } from "./types.js";
 
 const openServers: ReturnType<typeof createServer>[] = [];
-afterEach(async () => Promise.all(openServers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve())))));
+afterEach(async () => Promise.all(openServers.splice(0).map((server) => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }))));
 
 async function target(handler: (body: Buffer, headers: Record<string, string | string[] | undefined>, response: import("node:http").ServerResponse) => void): Promise<string> {
   const server = createServer((request, response) => {
@@ -51,11 +52,11 @@ describe("runScenario loopback integration", () => {
     let calls = 0;
     const baseUrl = await target((_body, _headers, response) => {
       calls += 1;
-      setTimeout(() => response.writeHead(200).end("ok"), calls === 1 ? 80 : 0);
+      setTimeout(() => response.writeHead(200).end("ok"), calls === 1 ? 150 : 0);
     });
     const scenario: ScenarioDefinition = {
       name: "timeout retry",
-      deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_timeout", type: "test", data: null }, timeoutMs: 20, retry: { maxAttempts: 2, delaysMs: [1], on: ["timeout"] } }],
+      deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_timeout", type: "test", data: null }, timeoutMs: 50, retry: { maxAttempts: 2, delaysMs: [1], on: ["timeout"] } }],
     };
     const result = await runScenario(scenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") } });
     expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["timeout", "response"]);
@@ -113,6 +114,13 @@ describe("runScenario loopback integration", () => {
     expect(() => validateConfig({ target: { baseUrl: "http://127.0.0.1", mystery: true }, providers: {} })).toThrowError("Configuration is invalid");
   });
 
+  it("validates schemes, remote-target opt-in, and redirect policy at the config boundary", () => {
+    expect(() => validateConfig({ target: { baseUrl: "ftp://127.0.0.1" }, providers: {} })).toThrowError(expect.objectContaining({ code: "UNSAFE_TARGET" }));
+    expect(() => validateConfig({ target: { baseUrl: "http://example.com" }, providers: {} })).toThrowError(expect.objectContaining({ code: "UNSAFE_TARGET" }));
+    expect(() => validateConfig({ target: { baseUrl: "http://127.0.0.1", followRedirects: true }, providers: {} })).toThrowError(expect.objectContaining({ code: "UNSAFE_REDIRECTS" }));
+    expect(() => validateConfig({ target: { baseUrl: "http://example.com", allowRemote: true }, providers: {} })).not.toThrow();
+  });
+
   it("does not let response bodies or response headers leak into reports", async () => {
     const canary = "response-secret-canary";
     const baseUrl = await target((_body, _headers, response) => { response.writeHead(200, { "x-private": canary }).end(canary); });
@@ -161,5 +169,21 @@ describe("runScenario loopback integration", () => {
     const result = await runScenario(scenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") } });
     expect(result.status).toBe("failed");
     expect(result.assertions[0]?.message).toBe("response status did not match expected status");
+  });
+
+  it("surfaces adapter disposal failures as typed execution errors", async () => {
+    const baseUrl = await target((_body, _headers, response) => response.writeHead(204).end());
+    const adapter: StateAdapter<{ count: number }> = { name: "state", async read() { return { count: 1 }; }, async dispose() { throw new Error("sensitive disposal detail"); } };
+    const scenario: ScenarioDefinition = { name: "cleanup", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt", type: "x", data: null } }], assertions: [{ kind: "state", name: "check", adapter: "state", run() {} }] };
+    const registry = new SecretRegistry();
+    registry.register("sensitive disposal detail");
+    let captured: unknown;
+    try {
+      await runScenario(scenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") }, state: { state: adapter }, secretRegistry: registry });
+    } catch (error) {
+      captured = error;
+    }
+    expect(captured).toMatchObject({ name: "WebhookLabExecutionError", code: "CLEANUP_FAILED" });
+    expect(String(captured)).not.toContain("sensitive disposal detail");
   });
 });

@@ -34,6 +34,7 @@ const AssertionSchema = z.discriminatedUnion("kind", [
     run: z.custom<(...args: never[]) => unknown>((value) => typeof value === "function"),
     timeoutMs: z.number().int().min(1).max(120_000).optional(),
     intervalMs: z.number().int().min(1).max(10_000).optional(),
+    eventually: z.object({ timeoutMs: z.number().int().min(1).max(120_000), intervalMs: z.number().int().min(1).max(10_000) }).strict().optional(),
   }).strict(),
   z.object({
     kind: z.literal("response"),
@@ -60,6 +61,7 @@ export const ConfigSchema = z.object({
   state: z.record(z.string(), z.unknown()).optional(),
   maxDeliveries: z.number().int().min(1).max(100_000).optional(),
   maxConcurrency: z.number().int().min(1).max(1_000).optional(),
+  secretRegistry: z.unknown().optional(),
 }).strict();
 
 /** Parse untrusted plain config data with strict unknown-key rejection. */

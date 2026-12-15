@@ -4,6 +4,11 @@ import { WebhookLabError, type ScenarioDefinition, type WebhookLabConfig } from 
 import { compileScenario } from "./plan.js";
 import { ConfigSchema } from "./validation.js";
 
+function isLoopback(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
 /** Validate a config object and verify every provider/state adapter has the required runtime shape. */
 export function validateConfig(input: unknown): asserts input is WebhookLabConfig {
   const parsed = ConfigSchema.safeParse(input);
@@ -11,9 +16,15 @@ export function validateConfig(input: unknown): asserts input is WebhookLabConfi
   const config = input as WebhookLabConfig;
   const target = new URL(config.target.baseUrl);
   if (target.search !== "" || target.hash !== "" || target.username !== "" || target.password !== "") throw new WebhookLabError("INVALID_CONFIG", "Target URL must not contain credentials, query parameters, or fragments");
+  if (target.protocol !== "http:" && target.protocol !== "https:") throw new WebhookLabError("UNSAFE_TARGET", "Target must use HTTP or HTTPS");
+  if (!isLoopback(target.hostname) && config.target.allowRemote !== true) throw new WebhookLabError("UNSAFE_TARGET", "Remote targets require allowRemote: true");
+  if (config.target.followRedirects === true) throw new WebhookLabError("UNSAFE_REDIRECTS", "Redirect following is disabled in Phase 1");
   for (const [key, provider] of Object.entries(config.providers)) {
     if (provider === null || typeof provider !== "object" || typeof provider.encode !== "function" || typeof provider.sign !== "function" || provider.id !== key) {
       throw new WebhookLabError("INVALID_CONFIG", "Provider definitions must be valid and keyed by provider id");
+    }
+    if (provider.sensitiveHeaders !== undefined && (!Array.isArray(provider.sensitiveHeaders) || provider.sensitiveHeaders.some((name) => typeof name !== "string"))) {
+      throw new WebhookLabError("INVALID_CONFIG", "Provider sensitive headers must be a list of names");
     }
   }
   for (const [key, adapter] of Object.entries(config.state ?? {})) {
@@ -22,6 +33,9 @@ export function validateConfig(input: unknown): asserts input is WebhookLabConfi
     }
   }
   if (config.maxConcurrency !== undefined && config.maxConcurrency > 1_000) throw new WebhookLabError("INVALID_CONFIG", "Concurrency exceeds the supported maximum");
+  if (config.secretRegistry !== undefined && (typeof config.secretRegistry.register !== "function" || typeof config.secretRegistry.registerDerived !== "function" || typeof config.secretRegistry.redact !== "function")) {
+    throw new WebhookLabError("INVALID_CONFIG", "Secret registry does not implement the required contract");
+  }
 }
 
 /** Load an ESM config/scenario module from an explicit path, validate it, and compile before any HTTP request. */
@@ -41,12 +55,12 @@ export async function loadProject(configPath: string, scenarioPath: string): Pro
   const config = configModule.default;
   const scenario = scenarioModule.default;
   validateConfig(config);
-  const compiled = compileScenario(scenario as ScenarioDefinition, config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries });
+  const compiled = compileScenario(scenario as ScenarioDefinition, { ...(config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries }), ...(config.target.defaultTimeoutMs === undefined ? {} : { defaultTimeoutMs: config.target.defaultTimeoutMs }) });
   for (const delivery of compiled.deliveries) {
     if (config.providers[delivery.provider] === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown provider");
   }
   for (const assertion of (scenario as ScenarioDefinition).assertions ?? []) {
     if (assertion.kind === "state" && (assertion.adapter === undefined || config.state?.[assertion.adapter] === undefined)) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown state adapter");
   }
-  return { config, scenario: Object.freeze(scenario as ScenarioDefinition) };
+  return { config, scenario: scenario as ScenarioDefinition };
 }

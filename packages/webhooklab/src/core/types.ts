@@ -18,6 +18,8 @@ export interface SignedRequest {
 
 export interface WebhookProvider {
   readonly id: string;
+  /** Default request path used when a delivery does not specify one. */
+  readonly path?: string;
   /** Header names whose values are credentials or signatures and must be redacted in reports. */
   readonly sensitiveHeaders?: readonly string[];
   encode(event: WebhookEvent): EncodedEvent;
@@ -33,6 +35,7 @@ export type SignatureMutation =
 export interface AssertionCheck {
   equal<T>(actual: T, expected: T, message?: string): void;
   deepEqual<T>(actual: T, expected: T, message?: string): void;
+  match(actual: string, expected: RegExp, message?: string): void;
   satisfy<T>(actual: T, predicate: (value: T) => boolean, message: string): void;
 }
 
@@ -55,19 +58,28 @@ export interface WebhookLabConfigInput {
   readonly state?: Readonly<Record<string, unknown>>;
   readonly maxDeliveries?: number;
   readonly maxConcurrency?: number;
+  readonly secretRegistry?: import("./secrets.js").SecretRegistry;
 }
 
 export type AssertionCallback<TState> = (state: TState, check: AssertionCheck) => void | Promise<void>;
 
-export interface AssertionDefinition<TState = unknown> {
-  readonly kind: "state" | "response";
+export interface StateAssertionDefinition<TState = unknown> {
+  readonly kind: "state";
   readonly name: string;
-  readonly adapter?: string;
-  readonly run?: AssertionCallback<TState>;
-  readonly expectedStatus?: number;
+  readonly adapter: string;
+  readonly run: AssertionCallback<TState>;
   readonly timeoutMs?: number;
   readonly intervalMs?: number;
+  readonly eventually?: { readonly timeoutMs: number; readonly intervalMs: number };
 }
+
+export interface ResponseAssertionDefinition {
+  readonly kind: "response";
+  readonly name: string;
+  readonly expectedStatus: number;
+}
+
+export type AssertionDefinition<TState = unknown> = StateAssertionDefinition<TState> | ResponseAssertionDefinition;
 
 export interface RetryPolicy {
   readonly maxAttempts: number;
@@ -93,7 +105,7 @@ export interface PlannedDelivery {
   readonly attempt: number;
   readonly event: WebhookEvent;
   readonly provider: string;
-  readonly path: string;
+  readonly path?: string;
   readonly scheduledOffsetMs: number;
   /** Maximum in-flight requests for this delivery group; groups run in index order and settle before the next starts. */
   readonly concurrency: number;
@@ -119,6 +131,7 @@ export interface WebhookLabConfig {
   readonly state?: Readonly<Record<string, StateAdapter<unknown>>>;
   readonly maxDeliveries?: number;
   readonly maxConcurrency?: number;
+  readonly secretRegistry?: import("./secrets.js").SecretRegistry;
 }
 
 export interface SanitizedAttempt {
@@ -146,13 +159,16 @@ export interface RunResult {
   readonly status: "passed" | "failed";
   readonly attempts: readonly SanitizedAttempt[];
   readonly assertions: readonly AssertionResult[];
+  readonly startedAt: string;
   readonly durationMs: number;
 }
 
-export interface ResponseAssertionDefinition {
-  readonly kind: "response";
-  readonly name: string;
-  readonly expectedStatus: number;
+/** A configuration or runtime failure. Assertion mismatches remain in a failed RunResult. */
+export class WebhookLabExecutionError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "WebhookLabExecutionError";
+  }
 }
 
 export interface InternalAttempt extends SanitizedAttempt {

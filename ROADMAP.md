@@ -20,7 +20,7 @@ Deliverable: documentation-only repository baseline.
 
 ## Phase 1 — Deterministic core and custom provider
 
-Status: implementation in progress on `feat/phase-1-deterministic-core`. The Phase 1 workspace includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, local fixtures, package contracts, and CI for Node.js 22 and 24. CLI workflow expansion remains scheduled for Phase 3.
+Status: implementation complete locally on `feat/phase-1-deterministic-core`; the updated six-job CI matrix is pending push verification. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. CLI workflow expansion remains scheduled for Phase 3.
 
 Goal: prove the execution model end to end with the fewest moving parts.
 
@@ -43,11 +43,11 @@ Acceptance criteria:
 - [x] A state adapter detects a duplicate side effect even when every HTTP response is 2xx.
 - [x] Timeout evidence is represented as ambiguous delivery, and configured retry behavior is deterministic.
 - [x] Unknown configuration keys and invalid scenarios fail before the first HTTP request.
-- [x] Non-loopback targets and redirects fail closed without explicit opt-in.
+- [x] Non-loopback targets are denied by default; redirects are never followed, and enabling redirect following is rejected in Phase 1.
 - [x] Public type examples compile, internal modules cannot be imported through package exports, and public SDK functions carry TSDoc.
 - [x] Secret canaries are checked in reports, assertion diagnostics, and signature headers.
 
-Local verification on Node.js 24: `pnpm lint`, `pnpm typecheck`, `pnpm test` (32 tests), `pnpm build`, `pnpm install --frozen-lockfile --offline --force`, package pack/install smoke, and public export checks passed. Node.js 22 and the six-platform matrix are configured in GitHub Actions; those results will be reported from CI after push. Full CLI functionality and machine reporters remain scheduled for Phase 3.
+Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --force`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (50 tests), and `pnpm build` passed. A clean package tarball was installed offline into a temporary consumer; public SDK declarations compiled, runtime exports loaded, and internal subpaths were blocked. The plan suite verified 100 consecutive deterministic compiles. The six CI jobs for Node.js 22 and 24 on Ubuntu, macOS, and Windows will be checked after push. Full CLI functionality and machine reporters remain scheduled for Phase 3.
 
 ## Phase 2 — Stripe and GitHub fidelity
 

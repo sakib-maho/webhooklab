@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { customProvider, defineConfig, defineScenario, expectState } from "../index.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { loadProject } from "./config.js";
 
 describe("public SDK contract", () => {
-  it("exports immutable typed definitions and validates strict config", () => {
+  it("validates definitions without mutating or freezing caller-owned objects", () => {
     const provider = customProvider({ id: "custom" });
     const config = defineConfig({ target: { baseUrl: "http://127.0.0.1:3000" }, providers: { custom: provider } });
     const scenario = defineScenario({ name: "public api", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt", type: "test", data: null } }], assertions: [expectState("db", (state: { count: number }, check) => check.equal(state.count, 1))] });
-    expect(Object.isFrozen(config)).toBe(true);
-    expect(Object.isFrozen(scenario)).toBe(true);
+    expect(Object.isFrozen(config)).toBe(false);
+    expect(Object.isFrozen(scenario)).toBe(false);
+    expect(Object.isFrozen(scenario.deliveries)).toBe(false);
     expect(() => defineConfig({ target: { baseUrl: "http://127.0.0.1", surprise: true }, providers: {} } as never)).toThrowError("Configuration is invalid");
   });
 
@@ -19,5 +24,22 @@ describe("public SDK contract", () => {
   it("keeps runtime and declaration exports rooted at the documented entry", async () => {
     const exports = await import("../../package.json", { with: { type: "json" } }) as { default: { exports: Record<string, { import: string; types: string }> } };
     expect(exports.default.exports["."]).toEqual({ types: "./dist/index.d.ts", import: "./dist/index.js" });
+  });
+
+  it("loads and validates ESM configuration and scenario without freezing module-owned values", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "webhooklab-config-"));
+    try {
+      const configPath = resolve(directory, "webhooklab.config.mjs");
+      const scenarioPath = resolve(directory, "scenario.mjs");
+      await writeFile(configPath, `export default { target: { baseUrl: "http://127.0.0.1:3000" }, providers: { custom: { id: "custom", encode() {}, sign() {} } } };`);
+      await writeFile(scenarioPath, `export default { name: "loaded", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt", type: "test", data: { nested: true } } }] };`);
+      const loaded = await loadProject(configPath, scenarioPath);
+      expect(loaded.scenario.name).toBe("loaded");
+      expect(Object.isFrozen(loaded.config)).toBe(false);
+      expect(Object.isFrozen(loaded.scenario)).toBe(false);
+      expect(Object.isFrozen(loaded.scenario.deliveries)).toBe(false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

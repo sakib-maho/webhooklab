@@ -121,9 +121,9 @@ Invalid input fails before execution. Runtime schemas are the canonical boundary
 
 - Every run has a printable seed. The default seed is stable for the scenario content; `--seed` overrides it.
 - Randomized strategies use an internal seeded PRNG, never `Math.random()`.
-- Plan ordering uses `(scheduledOffsetMs, declarationIndex, attemptIndex)`.
-- Concurrency means requests share a barrier and are released in stable index order without awaiting prior completion. OS/network completion order is evidence, not normalized away.
-- Retry delays are virtual plan offsets. The runner may use real elapsed time, but no jitter is added unless the seeded scenario requests it.
+- Each delivery group has deterministic offsets from its own start. Sequences receive offsets `0, 1, 2, ...`; duplicate groups receive dispatch slots `floor(deliveryIndex / concurrency)`. Stable declaration order breaks ties.
+- A sequence is dispatched in order. A duplicate group makes deliveries eligible at deterministic dispatch offsets, subject to available concurrency. Groups execute in declaration order and settle before the next starts. Attempts are serialized in plan order; each attempt records its duration.
+- Retry delays are applied inside a delivery slot after the selected outcome. Retries preserve event identity and do not reorder later slots within their concurrency worker.
 - Reports distinguish planned time, dispatch time, completion time, and duration.
 - JSON arrays and object keys emitted by WebhookLab have stable ordering.
 
@@ -133,7 +133,7 @@ Determinism cannot guarantee identical application scheduling or wall-clock late
 
 Each attempt ends in exactly one typed outcome: `response`, `timeout`, `network_error`, or `aborted`. A timeout is not treated as proof that the application did not apply the effect. Retry policy consumes the typed outcome and creates a later attempt only when the compiled policy permits it.
 
-Assertions run after all planned deliveries settle, except explicitly named per-attempt response assertions. State polling uses a bounded deterministic interval and deadline. Exhaustion reports the final observed value in redacted form.
+Assertions run after all planned deliveries settle. State polling uses a bounded interval and deadline. Exhaustion reports a redacted diagnostic; application state is never included in a Phase 1 report.
 
 ### Business-state assertions
 
@@ -174,14 +174,20 @@ Security rules are architectural, not reporter options:
 - Bodies are omitted by default. Optional body inclusion passes through configured JSON-pointer redaction and a byte limit.
 - Errors are normalized; arbitrary caught objects, request headers, environment values, and adapter connection strings are not stringified.
 - Signature comparison in provider helpers uses `crypto.timingSafeEqual` after equal-length validation.
-- Target URLs default to loopback. Non-loopback targets require `--allow-remote` or matching config, and redirects are disabled by default to reduce SSRF and secret-forwarding risk.
+- Target URLs default to loopback. Non-loopback targets require `allowRemote: true`. Phase 1 rejects `followRedirects: true` with `UNSAFE_REDIRECTS`; native Fetch runs in manual-redirect mode and records 3xx responses without following or retrying them. This prevents forwarding signed headers to a redirect destination.
 - Reports are written with restrictive file permissions where supported and never contain signing secrets.
 
 A redaction conformance suite injects canary secrets in raw, hex, base64, and URL-encoded forms and proves they are absent from terminal output, JSON, errors, and snapshots.
 
+## 10. Phase 1 contract clarifications
+
+The initial SDK sketch included a `RunResult.status: "error"` value while also specifying that typed execution failures reject `runScenario`. Phase 1 resolves that inconsistency by keeping `RunResult.status` to `"passed" | "failed"`: assertion mismatches resolve as failed reports; validation and execution faults reject with stable-code `WebhookLabError` or `WebhookLabExecutionError`. A rejected execution is not converted into an assertion result.
+
+Phase 1 also adds `StateCheck.match`, bounded eventual state assertions, `RunResult.startedAt`, `expectResponseStatus`, and `SecretRegistry`. These additions are documented in `SDK.md`. Builders do not take ownership of or freeze caller-owned objects; scenario compilation clones JSON event data and freezes only the compiled plan.
+
 ## 9. Configuration and compatibility
 
-- Node.js support: Node.js 22 and 24 (maintained LTS lines as of 2026-12-14); declare `engines.node` as `>=22` and test both majors in CI. Recheck the Node.js release schedule before each release.
+- Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)); declare `engines.node` as `>=22`. Phase 1 CI tests Node.js 22 and 24 on Linux, macOS, and Windows as scoped in the roadmap. Add each newly maintained LTS to CI before a release, and recheck the official release schedule then.
 - ESM-only package with strict TypeScript and declaration files.
 - Native `fetch`, `AbortSignal.timeout` or an owned `AbortController`, and `node:crypto`; no HTTP/signature dependencies.
 - Zod validates config, scenario inputs, provider fixtures, and persisted report schemas.

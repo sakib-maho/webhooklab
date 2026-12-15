@@ -3,7 +3,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface FixtureState {
   readonly effects: Map<string, number>;
+  readonly received: string[];
   requests: number;
+  inFlight: number;
+  peakInFlight: number;
 }
 
 export function createFixtureServer(secret: string, state: FixtureState): Server {
@@ -24,11 +27,22 @@ export function createFixtureServer(secret: string, state: FixtureState): Server
       }
       const eventId = request.headers["x-event-id"];
       const eventKey = typeof eventId === "string" ? eventId : "unknown";
-      state.effects.set(eventKey, (state.effects.get(eventKey) ?? 0) + 1);
       const parsed = JSON.parse(body.toString("utf8")) as { data?: { delayMs?: number; failFirst?: boolean } };
       const delay = parsed.data?.delayMs ?? 0;
-      if (parsed.data?.failFirst === true && state.effects.get(`${eventKey}:fail`) === undefined) state.effects.set(`${eventKey}:fail`, 1);
-      const finish = (): void => { response.writeHead(200, { "content-type": "application/json" }).end("{\"ok\":true}"); };
+      state.received.push(eventKey);
+      state.inFlight += 1;
+      state.peakInFlight = Math.max(state.peakInFlight, state.inFlight);
+      const finish = (): void => {
+        state.inFlight -= 1;
+        state.effects.set(eventKey, (state.effects.get(eventKey) ?? 0) + 1);
+        if (parsed.data?.failFirst === true && state.effects.get(`${eventKey}:fail`) === undefined) {
+          state.effects.set(`${eventKey}:fail`, 1);
+          response.writeHead(503).end("retry");
+          return;
+        }
+        response.writeHead(200, { "content-type": "application/json" }).end("{\"ok\":true}");
+      };
+      if (parsed.data?.delayMs === -1) return;
       if (delay > 0) setTimeout(finish, delay);
       else finish();
     });

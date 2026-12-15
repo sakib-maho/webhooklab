@@ -1,30 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { compileScenario } from "./plan.js";
-import { ConfigSchema } from "./validation.js";
-import { WebhookLabError, type AssertionCheck, type AssertionDefinition, type DeliveryPlan, type InternalAttempt, type RunOptions, type RunResult, type SanitizedAttempt, type ScenarioDefinition, type StateAdapter, type WebhookLabConfig } from "./types.js";
+import { isDeepStrictEqual } from "node:util";
+import { compileScenario, scheduledDelayAt } from "./plan.js";
+import { validateConfig } from "./config.js";
+import { WebhookLabError, WebhookLabExecutionError, type AssertionCheck, type AssertionDefinition, type DeliveryPlan, type InternalAttempt, type RunOptions, type RunResult, type SanitizedAttempt, type ScenarioDefinition, type StateAdapter, type WebhookLabConfig } from "./types.js";
 
 const BLOCKED_HEADERS = new Set(["authorization", "cookie", "set-cookie", "stripe-signature", "x-hub-signature-256"]);
 
-function isLoopback(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
-}
-
 function validateTarget(config: WebhookLabConfig): URL {
-  const parsed = ConfigSchema.safeParse(config);
-  if (!parsed.success) throw new WebhookLabError("INVALID_CONFIG", "Configuration is invalid");
-  for (const [key, provider] of Object.entries(config.providers)) {
-    if (provider.id !== key || typeof provider.encode !== "function" || typeof provider.sign !== "function") throw new WebhookLabError("INVALID_CONFIG", "Provider definitions are invalid");
-  }
-  for (const [key, adapter] of Object.entries(config.state ?? {})) {
-    if (adapter.name !== key || typeof adapter.read !== "function") throw new WebhookLabError("INVALID_CONFIG", "State adapter definitions are invalid");
-  }
-  const url = new URL(config.target.baseUrl);
-  if (url.username !== "" || url.password !== "") throw new WebhookLabError("INVALID_CONFIG", "Target URL must not contain credentials");
-  if (config.target.followRedirects === true) throw new WebhookLabError("UNSAFE_REDIRECTS", "Redirect following is disabled in Phase 1");
-  if (!isLoopback(url.hostname) && config.target.allowRemote !== true) throw new WebhookLabError("UNSAFE_TARGET", "Remote targets require allowRemote: true");
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new WebhookLabError("UNSAFE_TARGET", "Target must use HTTP or HTTPS");
-  return url;
+  validateConfig(config);
+  return new URL(config.target.baseUrl);
 }
 
 function safeValue(value: unknown): string {
@@ -33,13 +17,22 @@ function safeValue(value: unknown): string {
   return "[value]";
 }
 
+function safeExecutionMessage(error: unknown, registry: WebhookLabConfig["secretRegistry"]): string {
+  if (!(error instanceof Error)) return "Execution failed";
+  return registry?.redact(error.message) ?? error.message;
+}
+
 function createCheck(failures: string[]): AssertionCheck {
   return {
     equal<T>(actual: T, expected: T, message = "values differ"): void {
       if (!Object.is(actual, expected)) failures.push(`${message}: expected ${safeValue(expected)}, received ${safeValue(actual)}`);
     },
     deepEqual<T>(actual: T, expected: T, message = "values differ"): void {
-      if (JSON.stringify(actual) !== JSON.stringify(expected)) failures.push(message);
+      if (!isDeepStrictEqual(actual, expected)) failures.push(message);
+    },
+    match(actual: string, expected: RegExp, message = "string did not match"): void {
+      expected.lastIndex = 0;
+      if (!expected.test(actual)) failures.push(message);
     },
     satisfy<T>(actual: T, predicate: (value: T) => boolean, message: string): void {
       if (!predicate(actual)) failures.push(message);
@@ -78,25 +71,33 @@ async function executePlan(plan: DeliveryPlan, config: WebhookLabConfig, rootUrl
     const group = plan.deliveries.slice(start, end);
     start = end;
     const groupConcurrency = Math.min(group[0]?.concurrency ?? 1, maxConcurrency);
-    const nested = await mapLimit(group, groupConcurrency, signal, (delivery) => executeDelivery(delivery, config, rootUrl, signal));
+    const groupStartedAt = performance.now();
+    const nested = await mapLimit(group, groupConcurrency, signal, (delivery) => executeDelivery(delivery, config, rootUrl, signal, groupStartedAt));
     for (const attempts of nested) if (attempts !== undefined) results.push(...attempts);
   }
   return results;
 }
 
-async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal): Promise<InternalAttempt[]> {
-  if (delivery.scheduledOffsetMs > 0) await delay(delivery.scheduledOffsetMs, signal);
+async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], config: WebhookLabConfig, rootUrl: URL, signal: AbortSignal, groupStartedAt: number): Promise<InternalAttempt[]> {
+  const remainingOffsetMs = scheduledDelayAt(groupStartedAt, delivery.scheduledOffsetMs, performance.now());
+  if (remainingOffsetMs > 0) await delay(remainingOffsetMs, signal);
   if (signal.aborted) return [] as InternalAttempt[];
   const provider = config.providers[delivery.provider];
   if (provider === undefined) throw new WebhookLabError("UNKNOWN_PROVIDER", "Scenario references an unknown provider");
   const encoded = provider.encode(delivery.event);
   const signed = provider.sign(encoded, new Date(0), delivery.signature);
-  const destination = new URL(delivery.path, rootUrl);
+  const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
   if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
   const attempts: InternalAttempt[] = [];
   const policy = delivery.retry;
   const maxAttempts = policy?.maxAttempts ?? 1;
+  const secretRegistry = config.secretRegistry;
+  const sensitiveHeaderNames = new Set(provider.sensitiveHeaders?.map((name) => name.toLowerCase()));
+  for (const [name, value] of Object.entries(signed.headers)) {
+    if (sensitiveHeaderNames.has(name.toLowerCase())) secretRegistry?.registerDerived(value);
+  }
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (signal.aborted) break;
     const started = performance.now();
     const controller = new AbortController();
     const abort = (): void => controller.abort();
@@ -116,8 +117,8 @@ async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], con
       });
       outcome = "response";
       status = response.status;
-      responseHeaders = Object.fromEntries(response.headers.entries());
-      await response.arrayBuffer();
+      responseHeaders = Object.fromEntries([...response.headers.entries()].map(([name, value]) => [name, secretRegistry?.redact(value) ?? value]));
+      await response.body?.cancel();
     } catch {
       if (signal.aborted) outcome = "aborted";
       else if (controller.signal.aborted) outcome = "timeout";
@@ -126,17 +127,19 @@ async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], con
       clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
     }
-    const sensitive = new Set(provider.sensitiveHeaders?.map((name) => name.toLowerCase()));
+    const sensitive = sensitiveHeaderNames;
     const headers: Record<string, string> = {};
     for (const [key, value] of Object.entries(signed.headers)) {
       const name = key.toLowerCase();
       headers[name] = BLOCKED_HEADERS.has(name) || sensitive.has(name) ? "[REDACTED]" : value;
     }
-    attempts.push(Object.freeze({ deliveryIndex: delivery.index, eventId: delivery.event.id, attempt, outcome, ...(status === undefined ? {} : { status }), durationMs: Math.round(performance.now() - started), ambiguous: outcome === "timeout", headers: Object.freeze(headers), responseHeaders: Object.freeze(responseHeaders) }));
+    const sanitizedHeaders = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, secretRegistry?.redact(value) ?? value]));
+    attempts.push(Object.freeze({ deliveryIndex: delivery.index, eventId: delivery.event.id, attempt, outcome, ...(status === undefined ? {} : { status }), durationMs: Math.round(performance.now() - started), ambiguous: outcome === "timeout", headers: Object.freeze(sanitizedHeaders), responseHeaders: Object.freeze(responseHeaders) }));
     const shouldRetry = policy !== undefined && attempt < maxAttempts && (outcome === "timeout" && policy.on.includes("timeout") || outcome === "network_error" && policy.on.includes("network_error") || status !== undefined && status >= 500 && policy.on.includes("status_5xx"));
     if (!shouldRetry || signal.aborted) break;
     const delay = policy.delaysMs[attempt - 1] ?? 0;
     if (delay > 0) await waitOrAbort(delay, signal);
+    if (signal.aborted) break;
   }
   return attempts;
 }
@@ -151,6 +154,7 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
     };
     const timer = setTimeout(finish, milliseconds);
     signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
   }).then(() => {
     if (!signal.aborted && performance.now() - offset < milliseconds) return delay(milliseconds - (performance.now() - offset), signal);
   });
@@ -158,7 +162,7 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 const waitOrAbort = delay;
 
-async function runAssertion(definition: AssertionDefinition<never>, state: Readonly<Record<string, StateAdapter<unknown>>> | undefined, context: { runId: string; scenarioName: string; signal: AbortSignal }, attempts: readonly InternalAttempt[]): Promise<{ name: string; status: "passed" | "failed"; message?: string }> {
+async function runAssertion(definition: AssertionDefinition<never>, state: Readonly<Record<string, StateAdapter<unknown>>> | undefined, context: { runId: string; scenarioName: string; signal: AbortSignal }, attempts: readonly InternalAttempt[], secrets: WebhookLabConfig["secretRegistry"]): Promise<{ name: string; status: "passed" | "failed"; message?: string }> {
   const failures: string[] = [];
   if (definition.kind === "response") {
     // Evaluate the final attempt of each delivery so retry recovery is judged by its outcome; no response is a failure.
@@ -171,31 +175,40 @@ async function runAssertion(definition: AssertionDefinition<never>, state: Reado
   const adapter = state?.[definition.adapter];
   if (adapter === undefined) return { name: definition.name, status: "failed", message: "State adapter is not configured" };
   const check = createCheck(failures);
-  const deadline = performance.now() + (definition.timeoutMs ?? 0);
+  const eventually = definition.eventually ?? (definition.timeoutMs === undefined ? undefined : { timeoutMs: definition.timeoutMs, intervalMs: definition.intervalMs ?? 25 });
+  const deadline = performance.now() + (eventually?.timeoutMs ?? 0);
   do {
     failures.length = 0;
     try {
       const run = definition.run as (state: unknown, check: AssertionCheck) => void | Promise<void>;
-      await boundBy(definition.timeoutMs === undefined ? undefined : Math.max(deadline - performance.now(), 1), context.signal, async () => {
-        const snapshot = await adapter.read(context);
+      const assertionController = new AbortController();
+      const assertionSignal = AbortSignal.any([context.signal, assertionController.signal]);
+      await boundBy(eventually === undefined ? undefined : Math.max(deadline - performance.now(), 1), assertionSignal, async () => {
+        const snapshot = await adapter.read({ ...context, signal: assertionSignal });
         await run(snapshot, check);
-      });
-    } catch {
-      failures.push("state assertion could not read or evaluate application state");
+      }, () => assertionController.abort(new DOMException("Assertion deadline exceeded", "TimeoutError")));
+    } catch (error) {
+      if (error instanceof Error && error.message === "deadline") {
+        failures.push("state assertion deadline exceeded");
+      } else if (error instanceof Error && error.message === "aborted") {
+        failures.push("state assertion was aborted");
+      } else {
+        throw new WebhookLabExecutionError("ASSERTION_EXECUTION_FAILED", "State assertion execution failed");
+      }
     }
     if (failures.length === 0) return { name: definition.name, status: "passed" };
-    if (definition.timeoutMs === undefined || performance.now() >= deadline) break;
-    await delay(definition.intervalMs ?? 25, context.signal);
+    if (eventually === undefined || performance.now() >= deadline) break;
+    await delay(eventually.intervalMs, context.signal);
   } while (!context.signal.aborted);
-  return { name: definition.name, status: "failed", message: failures.join("; ") };
+  return { name: definition.name, status: "failed", message: secrets?.redact(failures.join("; ")) ?? failures.join("; ") };
 }
 
 /** Settle `work` or reject once the deadline passes or the signal aborts, always clearing the timer. */
-async function boundBy(milliseconds: number | undefined, signal: AbortSignal, work: () => Promise<void>): Promise<void> {
+async function boundBy(milliseconds: number | undefined, signal: AbortSignal, work: () => Promise<void>, onDeadline: () => void): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const limit = new Promise<never>((_resolve, reject) => {
-    if (milliseconds !== undefined) timer = setTimeout(() => reject(new Error("deadline")), milliseconds);
+    if (milliseconds !== undefined) timer = setTimeout(() => { onDeadline(); reject(new Error("deadline")); }, milliseconds);
     onAbort = () => reject(new Error("aborted"));
     if (signal.aborted) onAbort();
     else signal.addEventListener("abort", onAbort, { once: true });
@@ -210,9 +223,10 @@ async function boundBy(milliseconds: number | undefined, signal: AbortSignal, wo
 
 /** Execute one scenario against the configured HTTP target. */
 export async function runScenario(scenario: ScenarioDefinition, config: WebhookLabConfig, options: RunOptions = {}): Promise<RunResult> {
+  const startedAt = new Date().toISOString();
   const started = performance.now();
   const target = validateTarget(config);
-  const plan = compileScenario(scenario, { ...(options.seed === undefined ? {} : { seed: options.seed }), ...(config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries }) });
+  const plan = compileScenario(scenario, { ...(options.seed === undefined ? {} : { seed: options.seed }), ...(config.maxDeliveries === undefined ? {} : { maxDeliveries: config.maxDeliveries }), ...(config.target.defaultTimeoutMs === undefined ? {} : { defaultTimeoutMs: config.target.defaultTimeoutMs }) });
   const runId = randomUUID();
   const controller = new AbortController();
   const externalAbort = (): void => controller.abort();
@@ -226,22 +240,31 @@ export async function runScenario(scenario: ScenarioDefinition, config: WebhookL
     const aborted = controller.signal.aborted;
     if (!aborted) {
       for (const assertion of scenario.assertions ?? []) {
-        assertions.push(await runAssertion(assertion, config.state, { runId, scenarioName: scenario.name, signal: controller.signal }, attempts));
+        assertions.push(await runAssertion(assertion, config.state, { runId, scenarioName: scenario.name, signal: controller.signal }, attempts, config.secretRegistry));
       }
     }
-    const sanitized = attempts.map(({ responseHeaders: _responseHeaders, ...attempt }) => Object.freeze(attempt));
-    return Object.freeze({ schemaVersion: 1, runId, scenario: plan.scenario, seed: plan.seed, status: aborted || assertions.some((item) => item.status === "failed") ? "failed" : "passed", attempts: Object.freeze(sanitized), assertions: Object.freeze(assertions), durationMs: Math.round(performance.now() - started) });
+    const sanitized = attempts.map(({ responseHeaders: _responseHeaders, ...attempt }) => {
+      const headers = Object.fromEntries(Object.entries(attempt.headers).map(([name, value]) => [name, config.secretRegistry?.redact(value) ?? value]));
+      return Object.freeze({ ...attempt, eventId: config.secretRegistry?.redact(attempt.eventId) ?? attempt.eventId, headers: Object.freeze(headers) });
+    });
+    const sanitizedAssertions = assertions.map((item) => Object.freeze({ ...item, name: config.secretRegistry?.redact(item.name) ?? item.name, ...(item.message === undefined ? {} : { message: config.secretRegistry?.redact(item.message) ?? item.message }) }));
+    return Object.freeze({ schemaVersion: 1, runId, scenario: config.secretRegistry?.redact(plan.scenario) ?? plan.scenario, seed: config.secretRegistry?.redact(plan.seed) ?? plan.seed, status: aborted || assertions.some((item) => item.status === "failed") ? "failed" : "passed", attempts: Object.freeze(sanitized), assertions: Object.freeze(sanitizedAssertions), startedAt, durationMs: Math.round(performance.now() - started) });
   } catch (error) {
     primaryError = error;
-    throw error;
+    if (error instanceof WebhookLabExecutionError) throw new WebhookLabExecutionError(error.code, safeExecutionMessage(error, config.secretRegistry));
+    if (error instanceof WebhookLabError) throw new WebhookLabExecutionError(error.code, safeExecutionMessage(error, config.secretRegistry));
+    throw new WebhookLabExecutionError("EXECUTION_FAILED", "Webhook execution failed");
   } finally {
     controller.abort();
     options.signal?.removeEventListener("abort", externalAbort);
     const adapters = Object.values(config.state ?? {});
-    const cleanupErrors: unknown[] = [];
-    for (const adapter of adapters) {
-      try { await adapter.dispose?.(); } catch { cleanupErrors.push(new WebhookLabError("CLEANUP_FAILED", "A state adapter failed to dispose")); }
+    let cleanupFailed = false;
+    for (const adapter of new Set(adapters)) {
+      try { await adapter.dispose?.(); } catch { cleanupFailed = true; }
     }
-    if (primaryError === undefined && cleanupErrors.length > 0) throw cleanupErrors[0];
+    if (cleanupFailed) {
+      const message = primaryError === undefined ? "A state adapter failed to dispose" : "Execution and state adapter cleanup both failed";
+      throw new WebhookLabExecutionError("CLEANUP_FAILED", message);
+    }
   }
 }

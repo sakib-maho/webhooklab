@@ -1,6 +1,6 @@
 # Public SDK Specification
 
-Status: pre-implementation contract for `webhooklab` 0.x
+Status: Phase 1 public contract for `webhooklab` 0.x. The exposed implementation is narrower than the eventual CLI and provider specifications; only exports listed below are implemented.
 
 ## Import surface
 
@@ -8,18 +8,23 @@ Status: pre-implementation contract for `webhooklab` 0.x
 import {
   defineConfig,
   defineScenario,
+  expectResponseStatus,
   expectState,
-  github,
   runScenario,
-  stripe,
   customProvider,
+  SecretRegistry,
+  WebhookLabError,
+  WebhookLabExecutionError,
   type StateAdapter,
   type RunResult,
   type WebhookLabConfig,
+  type WebhookLabConfigInput,
+  type WebhookEvent,
+  type WebhookProvider,
 } from "webhooklab";
 ```
 
-No class construction is required for common use. Builders return immutable definitions and do not perform I/O. `runScenario` is the explicit I/O boundary.
+No class construction is required for common use. `defineConfig` validates and returns the caller's object without freezing or mutating it. `defineScenario` returns the scenario unchanged; `compileScenario` validates, detaches, and deeply freezes its own immutable plan. These helpers do not perform I/O. `runScenario` is the explicit I/O boundary.
 
 ## Configuration
 
@@ -31,36 +36,35 @@ export interface WebhookLabConfig {
     followRedirects?: boolean;   // default false
     defaultTimeoutMs?: number;   // default 5_000
   };
-  providers: Record<string, WebhookProvider<unknown>>;
+  providers: Record<string, WebhookProvider>;
   state?: Record<string, StateAdapter<unknown>>;
-  reporting?: {
-    includeBodies?: boolean;     // default false
-    sensitiveHeaders?: string[];
-    redactJsonPointers?: string[];
-    maxBodyBytes?: number;
-  };
+  maxDeliveries?: number;
+  maxConcurrency?: number;
+  secretRegistry?: SecretRegistry;
 }
 
 export declare function defineConfig(
-  config: WebhookLabConfig,
+  config: WebhookLabConfigInput,
 ): WebhookLabConfig;
 ```
 
-Implementation schemas reject unknown keys. A provider secret is referenced by environment variable name:
+Implementation schemas reject unknown keys. Phase 1 only implements `customProvider`; its HMAC secret is provided in memory as a string or byte array and is registered for redaction immediately:
 
 ```ts
-stripe({ secret: { env: "STRIPE_WEBHOOK_SECRET" } });
+customProvider({ id: "custom", hmac: { secret: process.env.WEBHOOK_SECRET ?? "local-test-secret", header: "x-signature" } });
 ```
 
-Literal secret CLI arguments are forbidden. The SDK may accept an in-memory `Uint8Array` for programmatic tests, but its value is registered for redaction immediately and is never included in a definition's inspectable representation.
+The Phase 1 CLI is not implemented, so there are no CLI secret options. The SDK does not freeze or mutate caller-owned configuration objects.
 
 ## Provider contract
 
 ```ts
-export interface WebhookProvider<TEvent> {
+export interface WebhookProvider {
   readonly id: string;
-  encode(event: TEvent): EncodedEvent;
-  sign(input: SignInput): SignedRequest;
+  readonly path?: string;
+  readonly sensitiveHeaders?: readonly string[];
+  encode(event: WebhookEvent): EncodedEvent;
+  sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
 
 export interface EncodedEvent {
@@ -70,49 +74,55 @@ export interface EncodedEvent {
   readonly contentType: string;
 }
 
-export interface SignInput {
-  readonly event: EncodedEvent;
-  readonly deliveredAt: Date;
-  readonly mutation?: SignatureMutation;
-}
-
 export interface SignedRequest {
   readonly body: Uint8Array;
   readonly headers: Readonly<Record<string, string>>;
 }
 
-export type SignatureMutation =
-  | { readonly kind: "wrong_secret" }
-  | { readonly kind: "changed_body" }
-  | { readonly kind: "missing_header" }
-  | { readonly kind: "malformed_header" }
-  | { readonly kind: "stale_timestamp"; readonly ageMs: number };
 ```
 
-Built-ins:
+Phase 1 custom provider options:
 
 ```ts
-stripe({ secret, path?: "/webhooks/stripe" });
-github({ secret, eventName, path?: "/webhooks/github" });
-customProvider<TEvent>({ id, path, encode, signature? });
+customProvider({
+  id: "custom",
+  path: "/webhooks",
+  headers: { "x-source": "test" },
+  hmac: { secret: "local-test-secret", header: "x-signature", algorithm: "sha256", encoding: "hex", prefix: "sha256=" },
+  secretRegistry,
+});
 ```
+
+The HMAC supports SHA-256/SHA-512, hex/base64 encoding, a prefix, and a custom signing-input callback. Provider signatures use the exact encoded body bytes.
+The provider `path` is used as the default request path; an explicit delivery `path` overrides it.
 
 ## Scenario DSL
 
 ```ts
-export declare function defineScenario<TContext = void>(definition: {
+export declare function defineScenario<T extends ScenarioDefinition>(definition: T): T;
+
+export interface ScenarioDefinition {
   readonly name: string;
   readonly seed?: string | number;
-  readonly deliveries: readonly DeliveryDefinition[];
-  readonly assertions?: readonly AssertionDefinition[];
-}): ScenarioDefinition<TContext>;
+  readonly deliveries: readonly DeliveryInput[];
+  readonly assertions?: readonly AssertionDefinition<never>[];
+}
 
-export type DeliveryDefinition =
-  | SingleDelivery
-  | DuplicateDelivery
-  | ConcurrentDeliveryGroup
-  | OrderedDeliverySequence;
+export type DeliveryDefinition = DeliveryInput;
+export type WebhookEvent = { readonly id: string; readonly type: string; readonly created?: number; readonly data: unknown };
+export type DeliveryInput =
+  | { readonly kind: "single"; readonly provider: string; readonly event: WebhookEvent; readonly path?: string; readonly timeoutMs?: number; readonly retry?: RetryPolicy; readonly signature?: SignatureMutation }
+  | { readonly kind: "duplicate"; readonly provider: string; readonly event: WebhookEvent; readonly count: number; readonly concurrency?: number; readonly path?: string; readonly timeoutMs?: number; readonly retry?: RetryPolicy; readonly signature?: SignatureMutation }
+  | { readonly kind: "sequence"; readonly provider: string; readonly events: readonly WebhookEvent[]; readonly order: readonly number[]; readonly path?: string; readonly timeoutMs?: number; readonly retry?: RetryPolicy; readonly signature?: SignatureMutation };
+export interface RetryPolicy {
+  readonly maxAttempts: number;
+  readonly delaysMs: readonly number[];
+  readonly on: readonly ("timeout" | "network_error" | "status_5xx")[];
+}
+export type SignatureMutation = { readonly kind: "wrong_secret" | "changed_body" | "missing_header" | "malformed_header" };
 ```
+
+Phase 1 `DeliveryDefinition` is the `DeliveryInput` union: `single`, `duplicate` (optional bounded `concurrency`), and `sequence` (an explicit permutation of event indexes). All deliveries support `path`, `timeoutMs`, `retry`, and signature mutation. `concurrent` is a duplicate option, not a separate kind. Invalid signatures support `wrong_secret`, `changed_body`, `missing_header`, and `malformed_header`.
 
 Canonical example:
 
@@ -123,7 +133,7 @@ export default defineScenario({
   deliveries: [
     {
       kind: "duplicate",
-      provider: "stripe",
+      provider: "custom",
       event: invoicePaid,
       count: 5,
       concurrency: 5,
@@ -147,8 +157,8 @@ export default defineScenario({
 Important semantics:
 
 - `duplicate` preserves provider event/delivery identity across attempts unless the provider's real semantics require a separate attempt field.
-- `concurrent` establishes a dispatch barrier; it does not claim simultaneous CPU execution.
-- `sequence` accepts explicit declaration order and a separate delivery order, enabling `1, 3, 2`.
+- `duplicate.concurrency` sets the in-flight bound; each group is dispatched in stable index order and settles before the next group.
+- `sequence.order` is a permutation of its declared events and can produce a delivery order such as `1, 3, 2`.
 - Retry attempts preserve the logical event identity and are recorded separately.
 - Invalid signatures are expressed with `signature` mutation on a delivery.
 
@@ -171,8 +181,14 @@ export interface StateReadContext {
 export declare function expectState<TState>(
   adapterName: string,
   assertion: (state: TState, check: StateCheck) => void | Promise<void>,
-  options?: { eventually?: { timeoutMs: number; intervalMs: number } },
+  options?: {
+    timeoutMs?: number;
+    intervalMs?: number;
+    eventually?: { timeoutMs: number; intervalMs: number };
+  },
 ): AssertionDefinition;
+
+export declare function expectResponseStatus(expectedStatus: number, name?: string): AssertionDefinition;
 
 export interface StateCheck {
   equal<T>(actual: T, expected: T, message?: string): void;
@@ -182,7 +198,9 @@ export interface StateCheck {
 }
 ```
 
-Response assertions cover status, headers, outcome kind, and duration boundaries. They are useful evidence but do not replace state assertions.
+`StateCheck.match` resets regular expression state before testing. `eventually` repeats the state read and assertion until it passes or its deadline expires; adapter exceptions reject execution as typed errors rather than being reported as ordinary mismatches. The legacy `timeoutMs` and `intervalMs` options provide the same polling behavior. `StateAdapter.sanitize` is retained for compatibility but Phase 1 never includes state in reports.
+
+Phase 1 implements `expectResponseStatus`, which checks the final attempt for every delivery (so a configured retry can recover from an earlier 5xx). It does not yet implement response header, outcome-kind, or duration assertions. Response assertions are useful evidence but do not replace state assertions.
 
 ## Programmatic execution
 
@@ -190,7 +208,6 @@ Response assertions cover status, headers, outcome kind, and duration boundaries
 export interface RunOptions {
   readonly seed?: string | number;
   readonly signal?: AbortSignal;
-  readonly reporter?: Reporter;
 }
 
 export interface RunResult {
@@ -198,7 +215,7 @@ export interface RunResult {
   readonly runId: string;
   readonly scenario: string;
   readonly seed: string;
-  readonly status: "passed" | "failed" | "error";
+  readonly status: "passed" | "failed";
   readonly attempts: readonly SanitizedAttempt[];
   readonly assertions: readonly AssertionResult[];
   readonly startedAt: string;
@@ -212,7 +229,15 @@ export declare function runScenario(
 ): Promise<RunResult>;
 ```
 
-Expected assertion failures resolve to a `RunResult` with `status: "failed"`. Invalid definitions, missing secret environment variables, unsafe targets, reporter failures, and internal faults reject with a typed `WebhookLabError` carrying a stable `code`. Secret material never appears in its message or metadata.
+`RunResult.startedAt` is an ISO-8601 timestamp captured when execution begins. Expected assertion mismatches resolve to a `RunResult` with `status: "failed"`; passing assertions resolve with `status: "passed"`. Execution errors do not masquerade as assertion failures and do not produce a `RunResult`: config and scenario validation throw `WebhookLabError`, and runtime execution failures reject with `WebhookLabExecutionError`, both carrying a stable `code`. Their messages are normalized and redacted; raw exception objects and secret metadata are never exposed. Phase 1 has no reporter hook yet.
+
+Each sanitized attempt contains `deliveryIndex`, `eventId`, `attempt`, `outcome` (`response`, `timeout`, `network_error`, or `aborted`), optional HTTP `status`, `durationMs`, `ambiguous`, and sanitized request headers. Response bodies and response headers are not included.
+
+`SecretRegistry` registers raw secret strings or bytes and derived signatures. It redacts raw UTF-8, hex, base64, base64url, URL-encoded, and form-encoded spellings from diagnostics and report fields. Pass the same registry to `customProvider({ secretRegistry })` and `defineConfig({ secretRegistry })` to cover provider material and execution output. Provider-declared sensitive headers are redacted even without a shared registry.
+
+Redirect policy is explicit: `followRedirects: true` is rejected with `UNSAFE_REDIRECTS` in Phase 1. Fetch uses `redirect: "manual"`; a 3xx is recorded as a response and is not followed or retried. This avoids forwarding signed headers or credentials to another origin.
+
+Plans store deterministic millisecond offsets per group. A sequence gets offsets `0, 1, 2, ...` and runs in order. Duplicate groups use stable dispatch slots based on their declared concurrency (`0, 0, 1, 1, ...` for concurrency two); groups execute in declaration order and settle before the next group. Retries stay within their delivery slot and retain logical event identity. The plan is detached from caller-owned event objects before it is frozen.
 
 ## Stability policy
 
