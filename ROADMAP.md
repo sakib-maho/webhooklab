@@ -102,7 +102,7 @@ Local verification on Node.js 24.2.0: `pnpm install --frozen-lockfile --offline`
 
 ## Phase 4 — v1 hardening and release
 
-Status: implementation and local checks complete on `feat/phase-4-release-hardening`; hosted cross-platform verification and PR review are pending. No release tag or publication has been created.
+Status: implementation and verification complete on `feat/phase-4-release-hardening` at `7575c74`; PR #4 is open for review. All ten jobs passed on both push run `49474722727` and PR run `49474728658`. No release tag or publication has been created.
 
 Goal: publish a small, supportable 1.0 rather than broaden scope.
 
@@ -117,14 +117,14 @@ Scope:
 
 Acceptance criteria:
 
-- [ ] Official Node.js release information is checked immediately before release; all maintained LTS majors pass CI on Linux, macOS, and Windows.
+- [x] Official Node.js release information was checked on 2026-12-15; maintained LTS majors 22, 24, and 26 passed CI on Linux, macOS, and Windows.
 - [x] A 1,000-delivery local soak benchmark records actual throughput, duration, memory observations, bounded concurrency, adapter disposal, and resource cleanup.
 - [x] Public SDK and CLI contracts, report schema, export map, package metadata, and production dependencies receive a documented audit.
 - [x] npm package name `webhooklab` availability is checked against the registry; repeat this immediately before reservation/publication.
 - [x] Packed package contents include the v1 metadata, license, changelog, README, declarations, SDK exports, report schema, and executable; internal exports remain blocked.
 - [x] An empty isolated consumer installs the packed tarball, compiles a strict TypeScript SDK example, imports public exports, and runs every CLI command; the test suite separately verifies zero non-loopback Fetch requests while offline.
 - [x] Production dependency audit has no unresolved high/critical findings; any exception includes a written risk decision.
-- [ ] Release automation uses GitHub OIDC trusted publishing with npm provenance where supported, has no long-lived npm token, requires protected environment approval, and has no automatic tag/push trigger.
+- [x] Repository release automation uses GitHub OIDC with npm provenance, stores no long-lived npm token, requires the protected environment's owner approval, and has no automatic tag/push trigger. npm-side trusted-publisher binding is a pre-release setup step after the package exists.
 - [x] `SECURITY.md` documents private vulnerability reporting and the secret-handling threat model; GitHub private vulnerability reporting is enabled.
 - [x] Automated offline test verification blocks non-loopback Fetch calls; source/docs review confirms zero telemetry, no account requirement, and no dashboard or hosted product.
 - [x] Changelog, license, professional README, quick-start examples, `CONTRIBUTING.md`, and `SECURITY.md` are checked in and included appropriately in package metadata.
@@ -144,11 +144,11 @@ Command: `pnpm soak` (after `pnpm build`). The soak command ran 10 trials of 1,0
 
 The v1 audit reviewed the root SDK declarations and exports, the 5 CLI commands and documented exit/output contracts, report-v1 schema and sanitization, config/scenario boundaries, package contents and metadata, and runtime dependency graph. The package exposes only `.`, the CLI and implementation files ship in the tarball, and internal import paths remain blocked. Production dependencies are `commander@14.0.2` and `zod@4.6.7`; `pnpm audit --prod --audit-level high` reported no known vulnerabilities. The package includes MIT license text, README, changelog, declarations, executable, and report schema. No telemetry, account access, external provider request, dashboard, or hosted feature was found in the offline workflow.
 
-The npm registry returned HTTP 404 for `webhooklab` on 2026-12-15. This does not reserve the name; the checked-in manual release workflow repeats the name/version check immediately before publishing. GitHub's `npm-publish` environment is configured with a required owner reviewer. npm-side trusted-publisher binding cannot be created or verified until the package exists on npm; no tag or publication was made. Publication remains a separate owner decision after final review.
+The npm registry returned HTTP 404 for `webhooklab` on 2026-12-15. This does not reserve the name; the checked-in manual release workflow repeats the name/version check immediately before publishing. GitHub's `npm-publish` environment is configured with a required owner reviewer. The repository-side OIDC/provenance workflow and reviewer gate are configured; npm-side trusted-publisher binding cannot be created or verified until the package exists on npm. No tag or publication was made. Publication remains a separate owner decision after final review.
 
 ### Phase 4 local verification
 
-On Node.js v24.2.0, the following commands passed locally: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (83 tests, preserving the 82-test Phase 3 baseline), `pnpm soak`, `pnpm verify:pack`, `pnpm audit --prod --audit-level high`, and `git diff --check`. The offline test guard observed zero non-loopback Fetch requests. Hosted CI results are pending and are not represented as locally verified.
+On Node.js v24.2.0, the following commands passed locally: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (83 tests, preserving all 82 Phase 3 baseline tests), `pnpm soak`, `pnpm verify:pack`, `pnpm audit --prod --audit-level high`, `node scripts/check-npm-name.mjs`, and `git diff --check`. The offline test guard observed zero non-loopback Fetch requests. Hosted CI separately passed all ten jobs on both push run `49474722727` and pull request run `49474728658`: nine cross-platform Node.js 22/24/26 jobs plus the production dependency audit. These hosted results apply to head `7575c74` before this roadmap-only verification record.
 
 ## Explicitly later, only with evidence
 
