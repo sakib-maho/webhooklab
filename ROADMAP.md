@@ -51,7 +51,7 @@ Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --fo
 
 ## Phase 2 — Stripe and GitHub fidelity
 
-Status: complete on `feat/phase-2-provider-fidelity`; PR #2 CI passed all six Node.js 22/24 Linux/macOS/Windows jobs.
+Status: complete and merged to `main` at merge commit `d239925` after owner approval at `607c7a8`; PR #2 CI passed all six Node.js 22/24 Linux/macOS/Windows jobs.
 
 Goal: provide trustworthy built-in providers without adding network dependencies.
 
@@ -77,7 +77,7 @@ Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline`, `p
 
 ## Phase 3 — CLI and durable reports
 
-Status: complete on `feat/phase-3-cli-reports`; local acceptance checks passed on Node.js 24. PR #3 is open and its six Node.js 22/24 Linux/macOS/Windows CI jobs passed at commit `f9efa24` (workflow run `49470058829`).
+Status: complete and merged to `main` at merge commit `f853d1e` after PR #3 approval at `22fe8d3`; six Node.js 22/24 Linux/macOS/Windows CI jobs passed at final head (workflow run `49470248102`).
 
 Goal: make the toolkit dependable for local workflows and CI.
 
@@ -98,30 +98,57 @@ Acceptance criteria:
 - [x] Terminal, JSON, debug errors, and reporter-failure paths all pass redaction conformance tests.
 - [x] A documented example catches an exactly-once business invariant failure under five concurrent duplicate deliveries.
 
-Local verification on Node.js 24: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (82 tests, including an automated run of `examples/duplicate-once`; all 68 Phase 2 regression tests preserved), and `git diff --check` passed. The spawned CLI integration suite covers actual local HTTP execution and the example has also been manually run against its fixture app. A packed tarball installed offline into a temporary consumer; `webhooklab providers`, `init`, `validate`, `plan --json`, and packaged report schema were verified. At `f9efa24`, all six hosted CI jobs passed in [workflow run 49470058829](https://github.com/sakib-maho/webhooklab/actions/runs/49470058829).
+Local verification on Node.js 24.2.0: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (82 tests; all 68 Phase 2 tests preserved), package tarball consumer checks, and `git diff --check` passed. PR #3 run `49470248102` passed six Node.js 22/24 Linux/macOS/Windows CI jobs. Full Phase 3 contract evidence is recorded in PR #3.
 
 ## Phase 4 — v1 hardening and release
+
+Status: implementation and verification complete on `feat/phase-4-release-hardening` at `7575c74`; PR #4 is open for review. All ten jobs passed on both push run `49474722727` and PR run `49474728658`. No release tag or publication has been created.
 
 Goal: publish a small, supportable 1.0 rather than broaden scope.
 
 Scope:
 
-- compatibility matrix for supported active Node.js LTS releases;
-- performance and soak tests;
-- public API/report schema review;
-- supply-chain and release automation;
-- complete examples and security policy.
+- compatibility matrix for all currently maintained Node.js LTS releases;
+- measured 1,000-delivery loopback soak test and resource cleanup verification;
+- public API, CLI, report schema, package export, and production dependency audit;
+- package metadata, changelog, license, professional README, quick-start, contribution guide, and security policy;
+- offline packed-consumer SDK, declaration, and CLI verification;
+- workflow-dispatch npm trusted publishing with provenance and protected environment gating.
 
 Acceptance criteria:
 
-- Package and repository name availability is rechecked immediately before reservation/publication.
-- Package provenance, contents, license, exports, declarations, executable, and README are inspected from `pnpm pack` output.
-- The packed tarball installs into an empty fixture project and its SDK and CLI smoke tests pass.
-- Duplicate storms of 1,000 local deliveries complete within a documented baseline without unbounded memory growth or leaked handles.
-- Dependency audit has no unresolved high/critical production vulnerabilities; exceptions require a written risk decision.
-- Supported Node.js versions pass the full CI matrix on Linux, macOS, and Windows.
-- SECURITY.md documents private vulnerability reporting and the secret-handling threat model.
-- A release checklist confirms zero telemetry, zero account requirement, zero external calls in the offline suite, and no dashboard/hosted components.
+- [x] Official Node.js release information was checked on 2026-12-15; maintained LTS majors 22, 24, and 26 passed CI on Linux, macOS, and Windows.
+- [x] A 1,000-delivery local soak benchmark records actual throughput, duration, memory observations, bounded concurrency, adapter disposal, and resource cleanup.
+- [x] Public SDK and CLI contracts, report schema, export map, package metadata, and production dependencies receive a documented audit.
+- [x] npm package name `webhooklab` availability is checked against the registry; repeat this immediately before reservation/publication.
+- [x] Packed package contents include the v1 metadata, license, changelog, README, declarations, SDK exports, report schema, and executable; internal exports remain blocked.
+- [x] An empty isolated consumer installs the packed tarball, compiles a strict TypeScript SDK example, imports public exports, and runs every CLI command; the test suite separately verifies zero non-loopback Fetch requests while offline.
+- [x] Production dependency audit has no unresolved high/critical findings; any exception includes a written risk decision.
+- [x] Repository release automation uses GitHub OIDC with npm provenance, stores no long-lived npm token, requires the protected environment's owner approval, and has no automatic tag/push trigger. npm-side trusted-publisher binding is a pre-release setup step after the package exists.
+- [x] `SECURITY.md` documents private vulnerability reporting and the secret-handling threat model; GitHub private vulnerability reporting is enabled.
+- [x] Automated offline test verification blocks non-loopback Fetch calls; source/docs review confirms zero telemetry, no account requirement, and no dashboard or hosted product.
+- [x] Changelog, license, professional README, quick-start examples, `CONTRIBUTING.md`, and `SECURITY.md` are checked in and included appropriately in package metadata.
+- [x] No release tag, npm publication, dashboard, hosted service, or new product feature is created as part of Phase 4 implementation.
+
+### Measured local soak result
+
+Command: `pnpm soak` (after `pnpm build`). The soak command ran 10 trials of 1,000 synthetic webhook requests each (10,000 total) to an ephemeral local HTTP fixture, with a 4 ms fixture response delay and a 32-request concurrency limit. Environment: Node.js v24.2.0, macOS `darwin-arm64` (December 15, 2026).
+
+- Observed peak concurrency: 32; every trial recorded 1,000 requests and passed the state count assertion.
+- Trial durations: 205–252 ms; median 224 ms. Median rounded per-trial throughput: 4,508 deliveries/s. Total suite elapsed 2,547 ms, or 3,926 deliveries/s including GC and between-trial pauses.
+- RSS: 31.54 MiB before, 187.17 MiB peak, 173.21 MiB after. Heap: 12.02 MiB before, 69.53 MiB peak, 15.73 MiB after; after-GC per-trial heap ranged from 14.06 to 15.04 MiB. RSS varied from 119.06 to 186.89 MiB after trials 1–7 and settled around 173 MiB for trials 8–10.
+- Cleanup: 10/10 adapter disposals, zero fixture sockets after close, server closed, zero in-flight fixture requests.
+- Limitation: this is one developer Mac and Node patch, with a synthetic in-process loopback receiver, no TLS or application database, deliberate per-request delay, and forced GC between trials. The result is an observed baseline, not a production throughput guarantee or a claim that every application has bounded memory.
+
+### Contract, package, and security audit
+
+The v1 audit reviewed the root SDK declarations and exports, the 5 CLI commands and documented exit/output contracts, report-v1 schema and sanitization, config/scenario boundaries, package contents and metadata, and runtime dependency graph. The package exposes only `.`, the CLI and implementation files ship in the tarball, and internal import paths remain blocked. Production dependencies are `commander@14.0.2` and `zod@4.6.7`; `pnpm audit --prod --audit-level high` reported no known vulnerabilities. The package includes MIT license text, README, changelog, declarations, executable, and report schema. No telemetry, account access, external provider request, dashboard, or hosted feature was found in the offline workflow.
+
+The npm registry returned HTTP 404 for `webhooklab` on 2026-12-15. This does not reserve the name; the checked-in manual release workflow repeats the name/version check immediately before publishing. GitHub's `npm-publish` environment is configured with a required owner reviewer. The repository-side OIDC/provenance workflow and reviewer gate are configured; npm-side trusted-publisher binding cannot be created or verified until the package exists on npm. The one-time owner bootstrap (placeholder prerelease, `npm trust github`, then the workflow publishes `1.0.0` with provenance) is documented in `RELEASING.md`. No tag or publication was made. Publication remains a separate owner decision after final review.
+
+### Phase 4 local verification
+
+On Node.js v24.2.0, the following commands passed locally: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (84 tests, preserving all 83 prior tests), `pnpm soak`, `pnpm verify:pack`, `pnpm audit --prod --audit-level high`, `node scripts/check-npm-name.mjs`, and `git diff --check`. The offline test guard observed zero non-loopback Fetch requests. Hosted CI separately passed all ten jobs on both push run `49474722727` and pull request run `49474728658`: nine cross-platform Node.js 22/24/26 jobs plus the production dependency audit. These hosted results apply to head `7575c74` before this roadmap-only verification record.
 
 ## Explicitly later, only with evidence
 

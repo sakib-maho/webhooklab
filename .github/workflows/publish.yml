@@ -1,0 +1,69 @@
+name: Publish webhooklab to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact package version approved for release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Dispatch only from a version tag, after owner review. The environment must have
+    # required reviewers configured in repository settings; no npm token is used.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Exact commit resolved from the currently used upstream v6 major ref.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          # Full history so the tagged commit can be checked against main.
+          fetch-depth: 0
+          persist-credentials: false
+      # Exact commit behind the currently used upstream v4 signed annotated tag.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 9.15.5
+      # v6.5.0 release commit; also the currently used upstream v6 major ref.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Validate owner-selected version and tag
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          node scripts/validate-release-ref.mjs
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # Dependency lifecycle scripts must not run in a job that can mint an OIDC publish token.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm soak
+      - run: pnpm verify:pack
+      - name: Require npm trusted publishing and provenance
+        run: npm install --global npm@11.5.1
+      - name: Recheck registry name and version immediately before publication
+        run: node scripts/check-npm-name.mjs
+      - name: Publish approved package
+        working-directory: packages/webhooklab
+        env:
+          WEBHOOKLAB_RELEASE_APPROVED: "true"
+        run: npm publish --provenance --access public

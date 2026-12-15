@@ -3,6 +3,7 @@ import { customProvider, defineConfig, defineScenario, expectState, github, stri
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { loadProject } from "./config.js";
 
 describe("public SDK contract", () => {
@@ -24,6 +25,15 @@ describe("public SDK contract", () => {
   it("keeps runtime and declaration exports rooted at the documented entry", async () => {
     const exports = await import("../../package.json", { with: { type: "json" } }) as { default: { exports: Record<string, { import: string; types: string }> } };
     expect(exports.default.exports["."]).toEqual({ types: "./dist/index.d.ts", import: "./dist/index.js" });
+  });
+
+  it("requires explicit protected release approval before npm can pack for publication", () => {
+    const guard = resolve(process.cwd(), "packages/webhooklab/scripts/assert-release-approval.mjs");
+    const blocked = spawnSync(process.execPath, [guard], { encoding: "utf8", env: { ...process.env, WEBHOOKLAB_RELEASE_APPROVED: "false" } });
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain("protected npm-publish environment");
+    const approved = spawnSync(process.execPath, [guard], { encoding: "utf8", env: { ...process.env, WEBHOOKLAB_RELEASE_APPROVED: "true" } });
+    expect(approved.status).toBe(0);
   });
 
   it("exports the provider constructors and timing-safe verifiers", () => {
@@ -55,5 +65,20 @@ describe("public SDK contract", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("release workflow version validation", () => {
+  it("accepts any matching semantic version tag and rejects mismatches", async () => {
+    const { releaseRefError, packageVersion } = await import(new URL("../../../../scripts/validate-release-ref.mjs", import.meta.url).href) as { releaseRefError: (version: unknown, ref: unknown, pkg: string) => string | undefined; packageVersion: () => string };
+    expect(releaseRefError("1.0.0", "refs/tags/v1.0.0", "1.0.0")).toBeUndefined();
+    expect(releaseRefError("1.2.3", "refs/tags/v1.2.3", "1.2.3")).toBeUndefined();
+    expect(releaseRefError("2.0.0-rc.1", "refs/tags/v2.0.0-rc.1", "2.0.0-rc.1")).toBeUndefined();
+    expect(releaseRefError("1.0.1", "refs/tags/v1.0.1", "1.0.0")).toContain("does not match");
+    expect(releaseRefError("1.0.0", "refs/heads/main", "1.0.0")).toContain("tag v1.0.0");
+    expect(releaseRefError("1.0.0", "refs/tags/v1.0.0-evil", "1.0.0")).toContain("tag v1.0.0");
+    expect(releaseRefError("v1.0.0", "refs/tags/vv1.0.0", "v1.0.0")).toContain("semantic version");
+    expect(releaseRefError("1.0.0; rm -rf /", "refs/tags/v1.0.0", "1.0.0")).toContain("semantic version");
+    expect(packageVersion()).toMatch(/^\d+\.\d+\.\d+/);
   });
 });

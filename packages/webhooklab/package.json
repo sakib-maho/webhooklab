@@ -1,11 +1,21 @@
 {
   "name": "webhooklab",
-  "version": "0.1.0",
-  "description": "Deterministic local webhook reliability testing for Node.js",
+  "version": "1.0.0",
+  "description": "Deterministic local webhook reliability testing with business-state assertions",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "^22.18.0 || ^24.0.0 || ^26.0.0"
   },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sakib-maho/webhooklab.git"
+  },
+  "homepage": "https://github.com/sakib-maho/webhooklab#readme",
+  "bugs": {
+    "url": "https://github.com/sakib-maho/webhooklab/issues"
+  },
+  "keywords": ["webhook", "testing", "reliability", "stripe", "github", "nodejs"],
   "bin": {
     "webhooklab": "./dist/cli/main.js"
   },
@@ -15,9 +25,14 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "schemas"],
+  "files": ["dist", "schemas", "README.md", "LICENSE", "CHANGELOG.md"],
   "scripts": {
-    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json"
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
+    "prepublishOnly": "node scripts/assert-release-approval.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "devDependencies": {
     "@types/node": "22.20.8",
