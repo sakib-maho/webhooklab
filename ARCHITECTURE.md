@@ -184,6 +184,12 @@ The initial SDK sketch included a `RunResult.status: "error"` value while also s
 
 Phase 1 also adds `StateCheck.match`, bounded eventual state assertions, `RunResult.startedAt`, `expectResponseStatus`, and `SecretRegistry`. These additions are documented in `SDK.md`. Builders do not take ownership of or freeze caller-owned objects; scenario compilation clones JSON event data and freezes only the compiled plan.
 
+## Phase 2 provider decisions
+
+Stripe and GitHub providers serialize the validated event once as UTF-8 JSON and sign/send those exact bytes. Stripe signs `<unix timestamp>.<raw bytes>` and emits a `Stripe-Signature` timestamp and v1 HMAC-SHA256. GitHub signs only the raw bytes and emits `X-Hub-Signature-256`, `X-GitHub-Event`, and stable `X-GitHub-Delivery` equal to event id. The runner samples injected `RunOptions.clock` at run start and for every attempt; retries preserve identity while Stripe gets a new timestamp/signature when time advances. A fixed clock yields reproducible timestamped signatures.
+
+Public verification helpers mirror receiver behavior: Stripe accepts a matching v1 among candidates and uses a 300-second past-age default (zero disables tolerance); future timestamps are accepted to match stripe-node. GitHub has no freshness timestamp. Both helpers compare equal-length digest bytes with `timingSafeEqual`. Stale timestamp mutation is Stripe-only; unsupported mutations fail preflight before network I/O. References: [Stripe webhook signatures](https://docs.stripe.com/webhooks), [Stripe endpoint troubleshooting](https://docs.stripe.com/webhooks/signature), [stripe-node Webhooks.ts](https://github.com/stripe/stripe-node/blob/master/src/Webhooks.ts), [GitHub validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries), [GitHub best practices](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks), and [GitHub payload headers](https://docs.github.com/en/webhooks/webhook-events-and-payloads).
+
 ## 9. Configuration and compatibility
 
 - Node.js support: maintained LTS lines 22, 24, and 26 as of 2026-12-15 ([official release list](https://nodejs.org/en/about/previous-releases)); declare `engines.node` as `>=22`. Phase 1 CI tests Node.js 22 and 24 on Linux, macOS, and Windows as scoped in the roadmap. Node.js 26 is **unverified**: `engines.node: ">=22"` permits it, but no Phase 1 claim of Node.js 26 support is made until the Phase 4 compatibility matrix runs it in CI. Recheck the official release schedule before each release.

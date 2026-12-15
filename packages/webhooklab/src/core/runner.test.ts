@@ -52,11 +52,13 @@ describe("runScenario loopback integration", () => {
     let calls = 0;
     const baseUrl = await target((_body, _headers, response) => {
       calls += 1;
-      setTimeout(() => response.writeHead(200).end("ok"), calls === 1 ? 150 : 0);
+      // Leave a wide margin over the client timeout so slower loopback stacks (notably Windows
+      // CI) cannot deliver the first response before timeout classification is observed.
+      setTimeout(() => response.writeHead(200).end("ok"), calls === 1 ? 1_000 : 0);
     });
     const scenario: ScenarioDefinition = {
       name: "timeout retry",
-      deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_timeout", type: "test", data: null }, timeoutMs: 50, retry: { maxAttempts: 2, delaysMs: [1], on: ["timeout"] } }],
+      deliveries: [{ kind: "single", provider: "custom", event: { id: "evt_timeout", type: "test", data: null }, timeoutMs: 250, retry: { maxAttempts: 2, delaysMs: [1], on: ["timeout"] } }],
     };
     const result = await runScenario(scenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") } });
     expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["timeout", "response"]);
