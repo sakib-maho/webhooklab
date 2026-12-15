@@ -124,7 +124,7 @@ Invalid input fails before execution. Runtime schemas are the canonical boundary
 - Each delivery group has deterministic offsets from its own start. Sequences receive offsets `0, 1, 2, ...`; duplicate groups receive dispatch slots `floor(deliveryIndex / concurrency)`. Stable declaration order breaks ties.
 - A sequence is dispatched in order. A duplicate group makes deliveries eligible at deterministic dispatch offsets, subject to available concurrency. Groups execute in declaration order and settle before the next starts. Attempts are serialized in plan order; each attempt records its duration.
 - Retry delays are applied inside a delivery slot after the selected outcome. Retries preserve event identity and do not reorder later slots within their concurrency worker.
-- Reports distinguish planned time, dispatch time, completion time, and duration.
+- Phase 1 reports planned offsets and attempt durations; dispatch and completion timestamps remain future report fields.
 - JSON arrays and object keys emitted by WebhookLab have stable ordering.
 
 Determinism cannot guarantee identical application scheduling or wall-clock latency. A flaky target remains observable as a flaky target.
@@ -143,7 +143,6 @@ The user owns state access:
 interface StateAdapter<TState> {
   readonly name: string;
   read(context: StateReadContext): Promise<TState>;
-  sanitize?(state: TState): unknown;
   dispose?(): Promise<void>;
 }
 ```
@@ -152,13 +151,13 @@ The adapter may call an internal test-only endpoint, query an in-memory reposito
 
 ## 7. Provider model
 
-`WebhookProvider<TEvent>` has two responsibilities: validate/encode an event into exact raw bytes and sign those bytes for a named delivery instant. It does not deliver HTTP or decide retries.
+`WebhookProvider` has two responsibilities: encode an event into exact raw bytes and sign those bytes for a named delivery instant. It does not deliver HTTP or decide retries.
 
 - Stripe: `Stripe-Signature` with timestamped HMAC-SHA256; raw payload bytes are preserved; default fixtures use explicit event IDs and timestamps.
 - GitHub: `X-Hub-Signature-256`, `X-GitHub-Event`, and `X-GitHub-Delivery`; HMAC-SHA256 over exact body bytes.
 - Custom: caller supplies headers plus either unsigned mode or an HMAC definition (algorithm, header, encoding, prefix, and signing input callback).
 
-Invalid-signature cases are mutations applied after valid signing: wrong secret, changed body, malformed header, missing header, or stale timestamp where supported. This prevents invalid cases from accidentally testing a different payload encoder.
+Invalid-signature cases use provider-defined mutations. For custom `changed_body`, the provider signs the original bytes and mutates only the transmitted body; other mutations model wrong-secret, malformed-header, or missing-header behavior.
 
 Provider conformance tests use published algorithms and checked-in, synthetic fixtures. No real provider credentials or network calls are permitted.
 
@@ -170,16 +169,16 @@ Security rules are architectural, not reporter options:
 - CLI flags do not accept literal secrets; they accept environment variable names.
 - A central `SecretRegistry` stores sensitive byte sequences and derived encodings for redaction.
 - Every reporter receives only `SanitizedRunReport`, never raw requests or config.
-- Sensitive headers (`authorization`, `cookie`, `set-cookie`, provider signature headers, and user-configured names) are replaced with `[REDACTED]`.
-- Bodies are omitted by default. Optional body inclusion passes through configured JSON-pointer redaction and a byte limit.
+- Sensitive headers (`authorization`, `cookie`, `set-cookie`, provider signature headers, and provider-declared names) are replaced with `[REDACTED]`.
+- Phase 1 omits request and response bodies, response headers, and application state from reports. Future body inclusion would require configured JSON-pointer redaction and a byte limit.
 - Errors are normalized; arbitrary caught objects, request headers, environment values, and adapter connection strings are not stringified.
-- Signature comparison in provider helpers uses `crypto.timingSafeEqual` after equal-length validation.
+- Receiver-side fixture signature comparison uses `crypto.timingSafeEqual` after equal-length validation.
 - Target URLs default to loopback. Non-loopback targets require `allowRemote: true`. Phase 1 rejects `followRedirects: true` with `UNSAFE_REDIRECTS`; native Fetch runs in manual-redirect mode and records 3xx responses without following or retrying them. This prevents forwarding signed headers to a redirect destination.
 - Reports are written with restrictive file permissions where supported and never contain signing secrets.
 
 A redaction conformance suite injects canary secrets in raw, hex, base64, and URL-encoded forms and proves they are absent from terminal output, JSON, errors, and snapshots.
 
-## 10. Phase 1 contract clarifications
+## Phase 1 contract clarifications
 
 The initial SDK sketch included a `RunResult.status: "error"` value while also specifying that typed execution failures reject `runScenario`. Phase 1 resolves that inconsistency by keeping `RunResult.status` to `"passed" | "failed"`: assertion mismatches resolve as failed reports; validation and execution faults reject with stable-code `WebhookLabError` or `WebhookLabExecutionError`. A rejected execution is not converted into an assertion result.
 
@@ -197,14 +196,14 @@ Phase 1 also adds `StateCheck.match`, bounded eventual state assertions, `RunRes
 
 ## 10. Test strategy
 
-1. Pure unit tests cover plan compilation, seed stability, ordering, retries, signature construction, redaction, and exit-code mapping.
+1. Pure unit tests cover plan compilation, seed stability, ordering, retries, signature construction, and redaction. Exit-code mapping remains scheduled for Phase 3.
 2. Contract tests compile TypeScript usage examples and assert public exports.
 3. Provider conformance tests verify exact raw-byte signatures using synthetic golden vectors.
 4. Integration tests run against `fixture-app` and assert duplicate suppression, concurrent races, reordering policy, invalid signature rejection, timeout ambiguity, and retry recovery.
 5. Black-box CLI tests spawn the built binary, inspect stdout/stderr and exit codes, and compare versioned JSON reports.
 6. Security tests scan every output channel for secret canaries and reject unintended remote targets/redirects.
 
-Tests use Vitest fake timers only at pure scheduler boundaries. HTTP integration tests use real loopback sockets to preserve native Fetch behavior.
+Pure scheduler tests use a controllable fake clock at offset boundaries. HTTP integration tests use real loopback sockets to preserve native Fetch behavior.
 
 ## 11. Decisions deliberately deferred
 

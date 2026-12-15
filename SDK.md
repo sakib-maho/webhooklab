@@ -168,7 +168,6 @@ Important semantics:
 export interface StateAdapter<TState> {
   readonly name: string;
   read(context: StateReadContext): Promise<TState>;
-  sanitize?(state: TState): unknown;
   dispose?(): Promise<void>;
 }
 
@@ -198,7 +197,7 @@ export interface StateCheck {
 }
 ```
 
-`StateCheck.match` resets regular expression state before testing. `eventually` repeats the state read and assertion until it passes or its deadline expires; adapter exceptions reject execution as typed errors rather than being reported as ordinary mismatches. The legacy `timeoutMs` and `intervalMs` options provide the same polling behavior. `StateAdapter.sanitize` is retained for compatibility but Phase 1 never includes state in reports.
+`StateCheck.match` resets regular expression state before testing. `eventually` repeats the state read and assertion until it passes or its deadline expires; adapter exceptions reject execution as typed errors rather than being reported as ordinary mismatches. The legacy `timeoutMs` and `intervalMs` options provide the same polling behavior. Phase 1 never includes application state in reports.
 
 Phase 1 implements `expectResponseStatus`, which checks the final attempt for every delivery (so a configured retry can recover from an earlier 5xx). It does not yet implement response header, outcome-kind, or duration assertions. Response assertions are useful evidence but do not replace state assertions.
 

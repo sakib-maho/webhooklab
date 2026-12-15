@@ -48,7 +48,6 @@ export interface StateReadContext {
 export interface StateAdapter<TState> {
   readonly name: string;
   read(context: StateReadContext): Promise<TState>;
-  sanitize?(state: TState): unknown;
   dispose?(): Promise<void>;
 }
 
