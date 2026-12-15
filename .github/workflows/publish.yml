@@ -26,15 +26,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      # Exact commit resolved from the currently used upstream v6 major ref.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           # Full history so the tagged commit can be checked against main.
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      # Exact commit behind the currently used upstream v4 signed annotated tag.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
         with:
           version: 9.15.5
-      - uses: actions/setup-node@v6
+      # v6.5.0 release commit; also the currently used upstream v6 major ref.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
