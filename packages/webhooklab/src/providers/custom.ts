@@ -31,6 +31,7 @@ export function customProvider(options: CustomProviderOptions): WebhookProvider 
     path,
     sensitiveHeaders: Object.freeze(hmac === undefined ? [] : [hmac.header.toLowerCase()]),
     supportedSignatureMutations: Object.freeze(hmac === undefined ? [] : ["wrong_secret", "changed_body", "missing_header", "malformed_header"] as const),
+    ...(hmac === undefined ? {} : { registerSecrets(target: SecretRegistry): void { target.register(hmac.secret); } }),
     encode(event: WebhookEvent): EncodedEvent {
       const body = new TextEncoder().encode(JSON.stringify(event));
       return Object.freeze({ eventId: event.id, eventType: event.type, body, contentType: "application/json" });

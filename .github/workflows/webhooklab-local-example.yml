@@ -1,0 +1,45 @@
+name: WebhookLab local reliability example
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  duplicate-side-effect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Generate an ephemeral local fixture key
+        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, `WEBHOOKLAB_EXAMPLE_SECRET=${require("node:crypto").randomBytes(32).toString("hex")}\n`)'
+      - name: Run the app and assert exactly-once state locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          node examples/duplicate-once/app.mjs > "$RUNNER_TEMP/webhooklab-example-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 50); do
+            if node -e 'fetch("http://127.0.0.1:43127/__state").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'; then
+              ready=1
+              break
+            fi
+            sleep 0.1
+          done
+          test "$ready" -eq 1
+          set +e
+          node packages/webhooklab/dist/cli/main.js run examples/duplicate-once/duplicate-once.webhook.mjs -c examples/duplicate-once/webhooklab.config.mjs --no-color
+          result=$?
+          set -e
+          test "$result" -eq 1

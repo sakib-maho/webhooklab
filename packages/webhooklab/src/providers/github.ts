@@ -29,6 +29,7 @@ export function github(options: GitHubProviderOptions): WebhookProvider {
     ...(options.path === undefined ? {} : { path: options.path }),
     sensitiveHeaders: Object.freeze(["x-hub-signature-256"]),
     supportedSignatureMutations: Object.freeze(["wrong_secret", "changed_body", "missing_header", "malformed_header"] as const),
+    registerSecrets(target: SecretRegistry): void { target.register(secret); },
     encode(event: WebhookEvent): EncodedEvent {
       const body = encoder.encode(JSON.stringify(event));
       return Object.freeze({ eventId: event.id, eventType: event.type, body, contentType: "application/json" });

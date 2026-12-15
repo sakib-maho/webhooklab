@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WebhookLab CLI report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "status", "scenarios"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "status": { "enum": ["passed", "failed", "error"] },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "scenario", "status", "durationMs", "deliveries", "attempts", "assertions"],
+        "properties": {
+          "source": { "type": "string" },
+          "scenario": { "type": "string" },
+          "seed": { "type": "string" },
+          "status": { "enum": ["passed", "failed", "error"] },
+          "runId": { "type": "string" },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "durationMs": { "type": "integer", "minimum": 0 },
+          "deliveries": { "type": "integer", "minimum": 0 },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["deliveryIndex", "eventId", "attempt", "outcome", "durationMs", "ambiguous", "headers"],
+              "properties": {
+                "deliveryIndex": { "type": "integer", "minimum": 0 },
+                "eventId": { "type": "string" },
+                "attempt": { "type": "integer", "minimum": 1 },
+                "outcome": { "enum": ["response", "timeout", "network_error", "aborted"] },
+                "status": { "type": "integer" },
+                "durationMs": { "type": "integer", "minimum": 0 },
+                "ambiguous": { "type": "boolean" },
+                "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+              }
+            }
+          },
+          "assertions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "status"],
+              "properties": {
+                "name": { "type": "string" },
+                "status": { "enum": ["passed", "failed"] },
+                "message": { "type": "string" }
+              }
+            }
+          },
+          "rerunCommand": { "type": "string" },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message"],
+            "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

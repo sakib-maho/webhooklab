@@ -24,6 +24,8 @@ export interface WebhookProvider {
   readonly sensitiveHeaders?: readonly string[];
   /** Signature mutations this provider can model; unsupported mutations fail preflight. */
   readonly supportedSignatureMutations?: readonly SignatureMutation["kind"][];
+  /** Register provider-owned signing material in the run's central redaction registry. */
+  registerSecrets?(registry: import("./secrets.js").SecretRegistry): void;
   encode(event: WebhookEvent): EncodedEvent;
   sign(event: EncodedEvent, deliveredAt: Date, mutation?: SignatureMutation): SignedRequest;
 }
@@ -181,6 +183,13 @@ export interface RunOptions {
   readonly seed?: string | number;
   readonly signal?: AbortSignal;
   readonly clock?: () => Date;
+}
+
+export interface LoadProjectOptions {
+  /** Explicit CLI opt-in applied before target validation. */
+  readonly allowRemote?: boolean;
+  /** Unique cache key for fresh config/scenario module instances across runs. */
+  readonly cacheKey?: string;
 }
 
 export class WebhookLabError extends Error {

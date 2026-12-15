@@ -77,6 +77,8 @@ Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline`, `p
 
 ## Phase 3 — CLI and durable reports
 
+Status: complete on `feat/phase-3-cli-reports`; local acceptance checks passed on Node.js 24. Pull request and hosted CI verification pending.
+
 Goal: make the toolkit dependable for local workflows and CI.
 
 Scope:
@@ -88,13 +90,15 @@ Scope:
 
 Acceptance criteria:
 
-- Black-box tests cover every command, option, output-stream rule, and exit code.
-- JSON output validates against the checked-in schema and remains stable for identical sanitized inputs except documented run metadata.
-- Failed reports include a copyable deterministic rerun command.
-- SIGINT aborts in-flight Fetch requests, disposes state adapters once, writes no partial JSON document, and exits 130.
-- Existing report files are not overwritten without `--force`.
-- Terminal, JSON, debug errors, and reporter-failure paths all pass redaction conformance tests.
-- A documented example catches an exactly-once business invariant failure under five concurrent duplicate deliveries.
+- [x] Black-box tests cover every command, option, output-stream rule, and exit code.
+- [x] JSON output validates against the checked-in schema and remains stable for identical sanitized inputs except documented run metadata.
+- [x] Failed reports include a copyable deterministic rerun command.
+- [x] SIGINT aborts in-flight Fetch requests, disposes state adapters once, writes no partial JSON document, and exits 130.
+- [x] Existing report files are not overwritten without `--force`.
+- [x] Terminal, JSON, debug errors, and reporter-failure paths all pass redaction conformance tests.
+- [x] A documented example catches an exactly-once business invariant failure under five concurrent duplicate deliveries.
+
+Local verification on Node.js 24: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (79 tests; all 68 Phase 2 regression tests preserved), and `git diff --check` passed. The spawned CLI integration suite covers actual local HTTP execution and the example has also been manually run against its fixture app. A packed tarball installed offline into a temporary consumer; `webhooklab providers`, `init`, `validate`, `plan --json`, and packaged report schema were verified. Hosted CI results are pending PR creation.
 
 ## Phase 4 — v1 hardening and release
 
