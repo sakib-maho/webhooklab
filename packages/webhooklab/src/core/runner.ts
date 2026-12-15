@@ -231,7 +231,8 @@ function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: Web
     if (provider === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown provider");
     const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
     if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
-    if (delivery.signature !== undefined && !provider.supportedSignatureMutations?.includes(delivery.signature.kind)) throw new WebhookLabError("UNSUPPORTED_SIGNATURE_MUTATION", "Selected provider does not support this signature mutation");
+    // Providers that do not declare supported mutations (Phase 1 contract) keep handling mutations themselves.
+    if (delivery.signature !== undefined && provider.supportedSignatureMutations !== undefined && !provider.supportedSignatureMutations.includes(delivery.signature.kind)) throw new WebhookLabError("UNSUPPORTED_SIGNATURE_MUTATION", "Selected provider does not support this signature mutation");
   }
   for (const assertion of scenario.assertions ?? []) {
     if (assertion.kind === "state" && config.state?.[assertion.adapter] === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown state adapter");
@@ -240,9 +241,15 @@ function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: Web
 
 /** Execute one scenario against the configured HTTP target. */
 export async function runScenario(scenario: ScenarioDefinition, config: WebhookLabConfig, options: RunOptions = {}): Promise<RunResult> {
-  const clock = options.clock ?? (() => new Date());
+  const sourceClock = options.clock ?? (() => new Date());
+  if (typeof sourceClock !== "function") throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock must be a function");
+  const clock = (): Date => {
+    let value: unknown;
+    try { value = sourceClock(); } catch { throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock failed"); }
+    if (!(value instanceof Date) || !Number.isFinite(value.getTime())) throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock returned an invalid date");
+    return value;
+  };
   const initialClock = clock();
-  if (!(initialClock instanceof Date) || !Number.isFinite(initialClock.getTime())) throw new WebhookLabExecutionError("INVALID_CLOCK", "Run clock returned an invalid date");
   const startedAt = initialClock.toISOString();
   const started = performance.now();
   const target = validateTarget(config);

@@ -43,6 +43,7 @@ export function stripe(options: StripeProviderOptions): WebhookProvider {
       if (mutation?.kind === "stale_timestamp") seconds -= Math.ceil(mutation.ageMs / 1_000);
       const header = signedHeader(event.body, mutation?.kind === "wrong_secret" ? withWrongSecret(secret) : secret, seconds);
       registry.registerDerived(header);
+      registry.registerDerived(header.slice(header.indexOf(",v1=") + ",v1=".length));
       let body = event.body.slice();
       const headers: Record<string, string> = { "content-type": event.contentType, "stripe-signature": header };
       if (mutation?.kind === "changed_body" && body.length > 0) body[0] = (body[0] ?? 0) ^ 1;
@@ -67,7 +68,8 @@ export function verifyStripeSignature(rawBody: Uint8Array, header: string | null
     const key = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
     if (key === "t" && timestamp === undefined && /^\d+$/.test(value)) timestamp = Number(value);
-    if (key === "v1" && /^[a-fA-F0-9]{64}$/.test(value)) signatures.push(value);
+    // Stripe emits lowercase hex and receivers compare the exact string, so uppercase is not accepted.
+    if (key === "v1" && /^[a-f0-9]{64}$/.test(value)) signatures.push(value);
   }
   if (timestamp === undefined || !Number.isSafeInteger(timestamp) || signatures.length === 0) return false;
   if (tolerance !== 0 && Math.floor(now.getTime() / 1_000) - timestamp > tolerance) return false;

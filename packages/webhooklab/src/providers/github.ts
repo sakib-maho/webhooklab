@@ -37,6 +37,7 @@ export function github(options: GitHubProviderOptions): WebhookProvider {
       const signingSecret = mutation?.kind === "wrong_secret" ? withWrongSecret(secret) : secret;
       const signature = `sha256=${digest(event.body, signingSecret)}`;
       registry.registerDerived(signature);
+      registry.registerDerived(signature.slice("sha256=".length));
       const body = event.body.slice();
       if (mutation?.kind === "changed_body" && body.length > 0) body[0] = (body[0] ?? 0) ^ 1;
       const headers: Record<string, string> = {
@@ -55,7 +56,7 @@ export function github(options: GitHubProviderOptions): WebhookProvider {
 /** Verify GitHub's sha256 signature over exact request bytes; malformed inputs return false. */
 export function verifyGitHubSignature(rawBody: Uint8Array, signatureHeader: string | null | undefined, secret: string | Uint8Array): boolean {
   if (signatureHeader === null || signatureHeader === undefined) return false;
-  const match = /^sha256=([a-fA-F0-9]{64})$/.exec(signatureHeader);
+  const match = /^sha256=([a-f0-9]{64})$/.exec(signatureHeader);
   if (match?.[1] === undefined) return false;
   const expected = Buffer.from(digest(rawBody, secret), "hex");
   const supplied = Buffer.from(match[1], "hex");
