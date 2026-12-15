@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { packageVersion } from "./validate-release-ref.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const packageDirectory = resolve(root, "packages/webhooklab");
@@ -74,7 +75,8 @@ let effects = 0;
 try {
   await mkdir(consumer, { recursive: true });
   await writeFile(resolve(consumer, "package.json"), JSON.stringify({ private: true, type: "module", packageManager: "pnpm@9.15.5" }, null, 2));
-  const tarball = `webhooklab-1.0.0.tgz`;
+  const version = packageVersion(root);
+  const tarball = `webhooklab-${version}.tgz`;
   await pnpm(["pack", "--pack-destination", temporary], packageDirectory);
   const packedPath = resolve(temporary, tarball);
   const entries = inspectTarball(await readFile(packedPath));
@@ -85,7 +87,7 @@ try {
   ];
   for (const entry of requiredEntries) if (!entries.has(entry)) throw new Error(`package tarball omitted ${entry}`);
   const packageManifest = JSON.parse(entries.get("package/package.json").body.toString("utf8"));
-  if (packageManifest.version !== "1.0.0" || packageManifest.license !== "MIT" || packageManifest.publishConfig?.provenance !== true) throw new Error("package manifest release metadata is incomplete");
+  if (packageManifest.version !== version || packageManifest.license !== "MIT" || packageManifest.publishConfig?.provenance !== true) throw new Error("package manifest release metadata is incomplete");
   if ((entries.get("package/dist/cli/main.js").mode & 0o111) === 0) throw new Error("packed CLI executable does not have executable permissions");
   // The isolated consumer has no package-manager metadata cache. Resolve the
   // packed tarball's public runtime dependencies from the registry here; the

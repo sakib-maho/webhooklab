@@ -1,5 +1,7 @@
+import { packageVersion } from "./validate-release-ref.mjs";
+
 const packageName = "webhooklab";
-const version = "1.0.0";
+const version = packageVersion();
 const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`, { redirect: "error" });
 if (response.status === 404) {
   process.stdout.write(`npm package name ${packageName} is currently unclaimed; registry availability is not a reservation.\n`);

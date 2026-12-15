@@ -27,6 +27,10 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Full history so the tagged commit can be checked against main.
+          fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.5
@@ -40,9 +44,11 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           GIT_REF: ${{ github.ref }}
         run: |
-          test "$INPUT_VERSION" = "1.0.0"
-          test "$GIT_REF" = "refs/tags/v$INPUT_VERSION"
-      - run: pnpm install --frozen-lockfile
+          node scripts/validate-release-ref.mjs
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # Dependency lifecycle scripts must not run in a job that can mint an OIDC publish token.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
