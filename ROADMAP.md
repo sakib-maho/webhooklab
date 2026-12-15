@@ -51,7 +51,7 @@ Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline --fo
 
 ## Phase 2 — Stripe and GitHub fidelity
 
-Status: implementation in progress on `feat/phase-2-provider-fidelity`.
+Status: complete on `feat/phase-2-provider-fidelity`; PR #2 CI passed all six Node.js 22/24 Linux/macOS/Windows jobs.
 
 Goal: provide trustworthy built-in providers without adding network dependencies.
 
@@ -73,7 +73,7 @@ Acceptance criteria:
 - [x] Raw secrets, provider signatures, hex/base64/URL-encoded forms are absent from sanitized reports and typed execution errors.
 - [x] Root SDK exports, strict declarations, package tarball installation, runtime imports, and packed consumer compilation are verified.
 
-Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (63 tests; original 52 preserved), `git diff --check`, and offline tarball consumer runtime/declaration checks passed. CI matrix results are pending PR #2.
+Local verification on Node.js 24: `pnpm install --frozen-lockfile --offline`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (63 tests; original 52 preserved), `git diff --check`, and offline tarball consumer runtime/declaration checks passed. PR #2 check run [49460514449](https://github.com/sakib-maho/webhooklab/actions/runs/49460514449) passed all six matrix jobs. No test contacted Stripe, GitHub, or an external host.
 
 ## Phase 3 — CLI and durable reports
 
