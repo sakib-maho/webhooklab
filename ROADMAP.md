@@ -122,7 +122,7 @@ Acceptance criteria:
 - [x] Public SDK and CLI contracts, report schema, export map, package metadata, and production dependencies receive a documented audit.
 - [x] npm package name `webhooklab` availability is checked against the registry; repeat this immediately before reservation/publication.
 - [x] Packed package contents include the v1 metadata, license, changelog, README, declarations, SDK exports, report schema, and executable; internal exports remain blocked.
-- [x] An empty offline consumer installs the packed tarball, compiles a strict TypeScript SDK example, imports public exports, and runs every CLI command.
+- [x] An empty isolated consumer installs the packed tarball, compiles a strict TypeScript SDK example, imports public exports, and runs every CLI command; the test suite separately verifies zero non-loopback Fetch requests while offline.
 - [x] Production dependency audit has no unresolved high/critical findings; any exception includes a written risk decision.
 - [ ] Release automation uses GitHub OIDC trusted publishing with npm provenance where supported, has no long-lived npm token, requires protected environment approval, and has no automatic tag/push trigger.
 - [x] `SECURITY.md` documents private vulnerability reporting and the secret-handling threat model; GitHub private vulnerability reporting is enabled.

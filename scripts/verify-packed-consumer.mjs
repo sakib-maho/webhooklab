@@ -87,7 +87,11 @@ try {
   const packageManifest = JSON.parse(entries.get("package/package.json").body.toString("utf8"));
   if (packageManifest.version !== "1.0.0" || packageManifest.license !== "MIT" || packageManifest.publishConfig?.provenance !== true) throw new Error("package manifest release metadata is incomplete");
   if ((entries.get("package/dist/cli/main.js").mode & 0o111) === 0) throw new Error("packed CLI executable does not have executable permissions");
-  await pnpm(["add", "--offline", "--store-dir", resolve(root, ".pnpm-store"), "--dir", consumer, packedPath], root);
+  // The isolated consumer has no package-manager metadata cache. Resolve the
+  // packed tarball's public runtime dependencies from the registry here; the
+  // separate test command enforces zero non-loopback requests in the offline
+  // test suite itself.
+  await pnpm(["add", "--store-dir", resolve(root, ".pnpm-store"), "--dir", consumer, packedPath], root);
 
   const binary = (args, expectedCode = 0) => pnpm(["exec", "webhooklab", ...args], consumer, expectedCode);
 
@@ -127,7 +131,7 @@ try {
   await writeFile(typeScript, `import { compileScenario, customProvider, defineConfig, defineScenario, expectState, runScenario, type RunResult } from "webhooklab";\nconst config = defineConfig({ target: { baseUrl: "http://127.0.0.1:3000" }, providers: { custom: customProvider({ id: "custom" }) } });\nconst scenario = defineScenario({ name: "typed", deliveries: [{ kind: "single", provider: "custom", event: { id: "evt", type: "event", data: {} } }], assertions: [expectState<{ count: number }>("state", (state, check) => check.equal(state.count, 1))] });\nconst plan = compileScenario(scenario);\nconst result: Promise<RunResult> = runScenario(scenario, config);\nvoid plan; void result;\n`);
   const tscPath = resolve(root, "node_modules/typescript/bin/tsc");
   await execCommand(process.execPath, [tscPath, "--noEmit", "--strict", "--skipLibCheck", "--module", "NodeNext", "--moduleResolution", "NodeNext", "--target", "ES2022", "--types", "node", "--typeRoots", resolve(root, "node_modules/@types"), typeScript], root);
-  process.stdout.write("Packed consumer verification passed: offline install, runtime exports, declarations, all CLI commands, report schema, and duplicate-state assertion.\n");
+  process.stdout.write("Packed consumer verification passed: clean install, runtime exports, declarations, all CLI commands, report schema, and duplicate-state assertion.\n");
 } finally {
   server.closeAllConnections();
   if (server.listening) await new Promise((resolveClose) => server.close(() => resolveClose()));
