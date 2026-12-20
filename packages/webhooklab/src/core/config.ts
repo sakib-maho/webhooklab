@@ -24,6 +24,13 @@ export function validateConfig(input: unknown, options: { readonly deferRemoteTa
     if (provider === null || typeof provider !== "object" || typeof provider.encode !== "function" || typeof provider.sign !== "function" || provider.id !== key) {
       throw new WebhookLabError("INVALID_CONFIG", "Provider definitions must be valid and keyed by provider id");
     }
+    if (provider.path !== undefined) {
+      if (typeof provider.path !== "string") throw new WebhookLabError("INVALID_CONFIG", "Provider path must be a string");
+      let destination: URL;
+      try { destination = new URL(provider.path, target); }
+      catch { throw new WebhookLabError("INVALID_CONFIG", "Provider path must be a valid URL path"); }
+      if (destination.origin !== target.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Provider path cannot change target origin");
+    }
     if (provider.sensitiveHeaders !== undefined && (!Array.isArray(provider.sensitiveHeaders) || provider.sensitiveHeaders.some((name) => typeof name !== "string"))) {
       throw new WebhookLabError("INVALID_CONFIG", "Provider sensitive headers must be a list of names");
     }
