@@ -53,7 +53,7 @@ Decision:
 - configuration: `webhooklab.config.ts`;
 - scenario convention: `*.webhook.ts`.
 
-Availability is not ownership. Before publishing, repeat the registry check and reserve the package. Do not create a package family until separate versioning or dependency boundaries are proven necessary.
+Availability checks recorded the package name as available before the initial release; the `webhooklab` package has since been published as version `1.0.0`. Do not create a package family until separate versioning or dependency boundaries are proven necessary.
 
 ## 4. System context
 
@@ -204,7 +204,7 @@ The package supports only the maintained Node.js LTS majors verified by the plat
 
 The offline test wrapper injects a Node preload that rejects non-loopback native Fetch calls and records any such attempt; the suite fails if the marker is written. The 1,000-delivery soak uses only an ephemeral 127.0.0.1 server, verifies delivery totals and concurrency, samples memory, explicitly runs GC between trials when available, checks one disposal per run, and closes all fixture sockets. Results are measurements of the named host, not a throughput guarantee for customer applications.
 
-The package remains unpublished. `prepublishOnly` refuses npm publication without an explicit release approval variable. `.github/workflows/publish.yml` has no push or tag trigger; it requires manual workflow dispatch from the exact v1.0.0 tag, a required reviewer in the GitHub `npm-publish` environment, OIDC permission, npm provenance, and an immediate registry version check. npm trusted-publisher settings can only be created in npm package settings after the package exists; record and configure that final npm-side binding only with the separately approved publication. No npm token is stored in the repository or workflow.
+`webhooklab@1.0.0` is published on npm with provenance. The initial npm trusted-publisher binding and protected `npm-publish` environment setup are complete. For subsequent releases, `.github/workflows/publish.yml` has no push or tag trigger: the owner must manually dispatch it from the exact version tag, and the GitHub `npm-publish` environment requires reviewer approval. The workflow validates the tag and package version, confirms the tagged commit is on `main`, checks that the version is not already published, and publishes through GitHub OIDC with npm provenance. No long-lived npm token is stored in the repository or workflow.
 
 ## 9. Configuration and compatibility
 
