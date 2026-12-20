@@ -21,7 +21,7 @@ Node.js 22.18 or later in the 22.x line, or 24.x/26.x LTS, and pnpm 9.15.5 or la
 
 ## Quick start
 
-After the separately approved v1.0.0 publication, install the package in your application:
+Install the published package in your application:
 
 ```sh
 pnpm add -D webhooklab
@@ -52,7 +52,7 @@ pnpm soak          # ten measured 1,000-delivery loopback runs
 pnpm verify:pack   # install and exercise the generated v1 tarball offline
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development workflow and [SECURITY.md](./SECURITY.md) for private vulnerability reporting and secret-handling policy.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the development workflow and [`SECURITY.md`](./SECURITY.md) for private vulnerability reporting and secret-handling policy.
 
 ## Contracts and project status
 
@@ -62,8 +62,8 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development workflow and [SECUR
 - [Roadmap and acceptance evidence](./ROADMAP.md)
 - [Changelog](./CHANGELOG.md)
 
-Phase 4 hardening is under review. The `webhooklab` npm package name returned HTTP 404 on 2026-12-15. Availability can change and must be checked again immediately before reservation or publication. This repository does not publish automatically on push or tag creation; npm publication requires a protected environment approval and a separate owner-authorized release workflow.
+Phase 4 hardening is complete. Version 1.0.0 is published on npm. This repository does not publish automatically on push or tag creation; subsequent npm publications require a protected environment approval and a separate owner-authorized release workflow.
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT. See [`LICENSE`](./LICENSE).
