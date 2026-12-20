@@ -108,6 +108,13 @@ function scenarioSource(input: { readonly name?: string; readonly id?: string; r
 describe("spawned webhooklab CLI", () => {
   it("lists providers, prints help, and maps invalid usage to documented exit codes", async () => {
     const root = await temporaryProject();
+    const packageJson = JSON.parse(await readFile(resolve(workspace, "packages/webhooklab/package.json"), "utf8")) as { version: string };
+    const version = cli(root, ["--version"]);
+    const versionResult = await version.result;
+    expect(versionResult.code).toBe(0);
+    expect(versionResult.stdout.trim()).toBe(packageJson.version);
+    expect(versionResult.stderr).toBe("");
+
     const providers = cli(root, ["providers"]);
     const providersResult = await providers.result;
     expect(providersResult.code).toBe(0);

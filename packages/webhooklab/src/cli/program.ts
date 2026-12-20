@@ -1,4 +1,5 @@
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
+import { createRequire } from "node:module";
 import type { Writable } from "node:stream";
 import { lstat, mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
@@ -9,6 +10,8 @@ import { runScenario } from "../core/runner.js";
 import { WebhookLabError, WebhookLabExecutionError, type RunResult, type ScenarioDefinition } from "../core/types.js";
 import { discoverConfig, displayPath, expandScenarios, writeAtomicReport } from "./files.js";
 import { formatTerminalReport, makeCliReport, redactReportValue, serializeCliReport, type ScenarioRunRecord } from "./report.js";
+
+const packageVersion = (createRequire(import.meta.url)("../../package.json") as { version: string }).version;
 
 export interface CliEnvironment {
   readonly cwd: string;
@@ -204,7 +207,7 @@ function configureCommon(command: Command): Command {
 /** Internal factory used by the binary and black-box tests. */
 export function createProgram(env: CliEnvironment): Command {
   const program = new Command();
-  program.name("webhooklab").description("Deterministic local webhook reliability testing").version("0.1.0");
+  program.name("webhooklab").description("Deterministic local webhook reliability testing").version(packageVersion);
   program.setOptionValue("webhooklabExitCode", 0);
   program.configureOutput({
     writeOut: (text) => write(env.stdout, text),
