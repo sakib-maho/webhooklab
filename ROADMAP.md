@@ -20,7 +20,7 @@ Deliverable: documentation-only repository baseline.
 
 ## Phase 1 — Deterministic core and custom provider
 
-Status: complete and merged to `main` at approved Phase 1 commit `45339e2` (merge commit `d4e7684`). Owner approved Phase 1 after Claude's final GO verdict at `45339e2`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 is unverified until Phase 4. CLI workflow expansion remains scheduled for Phase 3.
+Status: complete and merged to `main` at approved Phase 1 commit `45339e2` (merge commit `d4e7684`). Owner approved Phase 1 after Claude's final GO verdict at `45339e2`. Phase 1 includes deterministic plans, a custom provider, a native Fetch runner, typed business-state assertions, strict config/scenario schemas, real fixture-app integration coverage, package contracts, and CI for Node.js 22 and 24. Node.js 26 compatibility was added and verified during Phase 4. CLI workflow expansion was completed in Phase 3.
 
 Goal: prove the execution model end to end with the fewest moving parts.
 
@@ -102,7 +102,7 @@ Local verification on Node.js 24.2.0: `pnpm install --frozen-lockfile --offline`
 
 ## Phase 4 — v1 hardening and release
 
-Status: implementation and verification complete on `feat/phase-4-release-hardening` at `7575c74`; PR #4 is open for review. All ten jobs passed on both push run `49474722727` and PR run `49474728658`. No release tag or publication has been created.
+Status: complete. Phase 4 hardening was implemented at `7575c74`, reviewed in PR #4, and verified by all ten CI jobs on push run `49474722727` and PR run `49474728658`. Version `1.0.0` has since been published to npm with provenance. The release is complete; subsequent releases follow the protected owner-approved workflow in `RELEASING.md`.
 
 Goal: publish a small, supportable 1.0 rather than broaden scope.
 
@@ -144,7 +144,7 @@ Command: `pnpm soak` (after `pnpm build`). The soak command ran 10 trials of 1,0
 
 The v1 audit reviewed the root SDK declarations and exports, the 5 CLI commands and documented exit/output contracts, report-v1 schema and sanitization, config/scenario boundaries, package contents and metadata, and runtime dependency graph. The package exposes only `.`, the CLI and implementation files ship in the tarball, and internal import paths remain blocked. Production dependencies are `commander@14.0.2` and `zod@4.6.7`; `pnpm audit --prod --audit-level high` reported no known vulnerabilities. The package includes MIT license text, README, changelog, declarations, executable, and report schema. No telemetry, account access, external provider request, dashboard, or hosted feature was found in the offline workflow.
 
-The npm registry returned HTTP 404 for `webhooklab` on 2026-12-15. This does not reserve the name; the checked-in manual release workflow repeats the name/version check immediately before publishing. GitHub's `npm-publish` environment is configured with a required owner reviewer. The repository-side OIDC/provenance workflow and reviewer gate are configured; npm-side trusted-publisher binding cannot be created or verified until the package exists on npm. The one-time owner bootstrap (placeholder prerelease, `npm trust github`, then the workflow publishes `1.0.0` with provenance) is documented in `RELEASING.md`. No tag or publication was made. Publication remains a separate owner decision after final review.
+Before the first publication, the npm registry returned HTTP 404 for `webhooklab` on 2026-12-15; this historical check did not reserve the name. The package was subsequently created, the npm trusted-publisher setup was completed, and version `1.0.0` was published through the protected release process with provenance. The one-time bootstrap steps in `RELEASING.md` describe that completed first-publication setup; they are not steps required for ordinary future releases.
 
 ### Phase 4 local verification
 
