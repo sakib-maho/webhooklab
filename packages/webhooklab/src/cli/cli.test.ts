@@ -256,7 +256,7 @@ export default defineScenario({
     expect(terminalCore).toMatchInlineSnapshot(`
       "FAIL CLI integration (seed: repro seed)
         state:app: exactly once: expected 1, received 5
-        5 deliveries: 5 responses, 0 timeouts, 1 assertions (1 failed)
+        5 deliveries: 5 responses, 0 timeouts, 0 network errors, 0 aborted, 1 assertions (1 failed)
 
       Summary: 0 passed, 1 failed, 0 errors
       "
