@@ -130,6 +130,31 @@ describe("spawned webhooklab CLI", () => {
     expect(unknownResult.stderr).not.toContain(secretToken);
   });
 
+  it("counts a retried delivery once using its final outcome", async () => {
+    const root = await temporaryProject();
+    let requests = 0;
+    const app = await listen((_request, response) => {
+      requests += 1;
+      response.writeHead(requests === 1 ? 500 : 200).end();
+    });
+    await writeProject(root, app.baseUrl);
+    await writeFile(resolve(root, "retry.webhook.mjs"), `import { defineScenario } from ${JSON.stringify(sdkUrl)};
+export default defineScenario({
+  name: "retry summary",
+  deliveries: [{
+    kind: "single",
+    provider: "custom",
+    event: { id: "evt_retry", type: "test", data: null },
+    retry: { maxAttempts: 2, delaysMs: [0], on: ["status_5xx"] }
+  }]
+});
+`);
+    const result = await cli(root, ["run", "retry.webhook.mjs"]).result;
+    expect(result.code).toBe(0);
+    expect(requests).toBe(2);
+    expect(result.stdout).toContain("1 deliveries: 1 responses, 0 timeouts, 0 network errors, 0 aborted");
+  });
+
   it("initializes only into empty directories and replaces only generated files with --force", async () => {
     const root = await temporaryProject();
     const initialized = cli(root, ["init", "starter project"]);
