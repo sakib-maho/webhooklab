@@ -2,9 +2,11 @@
 
 Only the repository owner releases. Every release goes through `.github/workflows/publish.yml`. That workflow publishes with GitHub OIDC trusted publishing and npm provenance, and it uses no npm token.
 
-## One-time bootstrap (first publication only)
+## Completed one-time bootstrap (historical reference)
 
-npm can attach a trusted publisher only to a package that already exists. The [npm trust command docs](https://docs.npmjs.com/cli/v12/commands/npm-trust) say: "The package you're configuring must already exist on the npm registry." Until the package exists, the OIDC-only workflow fails with `ENEEDAUTH`. So the owner creates the package once by hand. Then the workflow publishes `1.0.0` with provenance.
+**This setup was completed for the initial `1.0.0` publication. Do not repeat these steps for normal releases.** They are retained as a record of how the package and npm trusted publisher were first configured.
+
+npm can attach a trusted publisher only to a package that already exists. The [npm trust command docs](https://docs.npmjs.com/cli/v12/commands/npm-trust) say: "The package you're configuring must already exist on the npm registry." Before the package existed, the OIDC-only workflow failed with `ENEEDAUTH`, so the owner created a placeholder package and configured the trusted publisher. The protected workflow then published `1.0.0` with provenance.
 
 1. Enable two-factor authentication on the npm account. Check that the name is still free: `node scripts/check-npm-name.mjs`.
 2. Create a placeholder package with a prerelease version. Publishing a placeholder, rather than `1.0.0` itself, means `1.0.0` can still be published by CI with provenance. Local publishes cannot carry provenance.
@@ -29,7 +31,7 @@ npm can attach a trusted publisher only to a package that already exists. The [n
    - Remove its dist-tag: `npm dist-tag rm webhooklab bootstrap`.
    - Check that `latest` points to `1.0.0`.
 
-## Every release (including 1.0.0)
+## Every subsequent release
 
 1. Merge a pull request that sets `packages/webhooklab/package.json` `version` and updates both changelogs. CI must pass.
 2. Create and push a tag `v<version>` on a commit that is on `main`.
