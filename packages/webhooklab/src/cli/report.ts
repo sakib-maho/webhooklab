@@ -83,10 +83,14 @@ export function formatTerminalReport(records: readonly ScenarioRunRecord[], quie
     for (const assertion of record.assertions) {
       if (assertion.status === "failed") lines.push(`  ${assertion.name}${assertion.message === undefined ? "" : `: ${assertion.message}`}`);
     }
-    const responseCount = record.attempts.filter((attempt) => attempt.outcome === "response").length;
-    const timeoutCount = record.attempts.filter((attempt) => attempt.outcome === "timeout").length;
+    const finalAttempts = new Map<number, SanitizedAttempt>();
+    for (const attempt of record.attempts) finalAttempts.set(attempt.deliveryIndex, attempt);
+    const responseCount = [...finalAttempts.values()].filter((attempt) => attempt.outcome === "response").length;
+    const timeoutCount = [...finalAttempts.values()].filter((attempt) => attempt.outcome === "timeout").length;
+    const networkErrorCount = [...finalAttempts.values()].filter((attempt) => attempt.outcome === "network_error").length;
+    const abortedCount = [...finalAttempts.values()].filter((attempt) => attempt.outcome === "aborted").length;
     const assertionFailures = record.assertions.filter((assertion) => assertion.status === "failed").length;
-    lines.push(`  ${record.deliveries} deliveries: ${responseCount} responses, ${timeoutCount} timeouts, ${record.assertions.length} assertions (${assertionFailures} failed)`);
+    lines.push(`  ${record.deliveries} deliveries: ${responseCount} responses, ${timeoutCount} timeouts, ${networkErrorCount} network errors, ${abortedCount} aborted, ${record.assertions.length} assertions (${assertionFailures} failed)`);
     if (record.rerunCommand !== undefined) lines.push(`\nRerun: ${record.rerunCommand}`);
   }
   const failures = records.filter((record) => record.status === "failed").length;
