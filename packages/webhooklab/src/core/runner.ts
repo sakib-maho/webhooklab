@@ -11,6 +11,16 @@ function validateTarget(config: WebhookLabConfig): URL {
   return new URL(config.target.baseUrl);
 }
 
+function resolveDestination(path: string | undefined, rootUrl: URL): URL {
+  let destination: URL;
+  try { destination = new URL(path ?? "/", rootUrl); }
+  catch { throw new WebhookLabError("UNSAFE_TARGET", "Delivery path must be a valid URL path"); }
+  if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") {
+    throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+  }
+  return destination;
+}
+
 function safeValue(value: unknown): string {
   if (typeof value === "number" || typeof value === "boolean" || value === null) return String(value);
   if (typeof value === "string") return `[string length ${value.length}]`;
@@ -85,8 +95,7 @@ async function executeDelivery(delivery: DeliveryPlan["deliveries"][number], con
   const provider = config.providers[delivery.provider];
   if (provider === undefined) throw new WebhookLabError("UNKNOWN_PROVIDER", "Scenario references an unknown provider");
   const encoded = provider.encode(delivery.event);
-  const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
-  if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+  const destination = resolveDestination(delivery.path ?? provider.path, rootUrl);
   const attempts: InternalAttempt[] = [];
   const policy = delivery.retry;
   const maxAttempts = policy?.maxAttempts ?? 1;
@@ -229,8 +238,7 @@ function preflight(plan: DeliveryPlan, scenario: ScenarioDefinition, config: Web
   for (const delivery of plan.deliveries) {
     const provider = config.providers[delivery.provider];
     if (provider === undefined) throw new WebhookLabError("INVALID_SCENARIO", "Scenario references an unknown provider");
-    const destination = new URL(delivery.path ?? provider.path ?? "/", rootUrl);
-    if (destination.origin !== rootUrl.origin || destination.username !== "" || destination.password !== "") throw new WebhookLabError("UNSAFE_TARGET", "Delivery path cannot change target origin");
+    resolveDestination(delivery.path ?? provider.path, rootUrl);
     // Providers that do not declare supported mutations (Phase 1 contract) keep handling mutations themselves.
     if (delivery.signature !== undefined && provider.supportedSignatureMutations !== undefined && !provider.supportedSignatureMutations.includes(delivery.signature.kind)) throw new WebhookLabError("UNSUPPORTED_SIGNATURE_MUTATION", "Selected provider does not support this signature mutation");
   }

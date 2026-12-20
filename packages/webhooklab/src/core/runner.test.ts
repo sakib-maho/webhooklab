@@ -137,6 +137,17 @@ describe("runScenario loopback integration", () => {
     await expect(runScenario(scenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") } })).rejects.toMatchObject({ code: "UNSAFE_TARGET" });
   });
 
+  it("returns typed validation errors for malformed provider and delivery paths", async () => {
+    let requests = 0;
+    const baseUrl = await target((_body, _headers, response) => { requests += 1; response.writeHead(200).end(); });
+    const event = { id: "evt", type: "x", data: null };
+    const deliveryScenario: ScenarioDefinition = { name: "malformed delivery path", deliveries: [{ kind: "single", provider: "custom", event, path: "http://[" }] };
+    await expect(runScenario(deliveryScenario, { target: { baseUrl }, providers: { custom: signedProvider("secret") } })).rejects.toMatchObject({ code: "UNSAFE_TARGET" });
+    const providerScenario: ScenarioDefinition = { name: "malformed provider path", deliveries: [{ kind: "single", provider: "custom", event }] };
+    await expect(runScenario(providerScenario, { target: { baseUrl }, providers: { custom: customProvider({ id: "custom", path: "http://[" }) } })).rejects.toMatchObject({ code: "INVALID_CONFIG" });
+    expect(requests).toBe(0);
+  });
+
   it("bounds maximum planned deliveries and concurrency", async () => {
     const baseUrl = await target((_body, _headers, response) => response.writeHead(204).end());
     const scenario: ScenarioDefinition = { name: "limit", deliveries: [{ kind: "duplicate", provider: "custom", event: { id: "evt", type: "x", data: null }, count: 3 }] };
